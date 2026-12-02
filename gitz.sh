@@ -8,7 +8,6 @@
 #   gitz add <file or directory>...     add to this list (a directory: every file below it)
 #   gitz remove <file>...               take off this list
 #   gitz status                         what is stored encrypted, and with which key
-#
 # The list can also be edited by hand:
 #   - one file in each line, in double quotes, the path relative to the root of the repository
 #   - only files, never a directory
@@ -19,4 +18,4 @@
 GITZ_LIST=(
     "__linked.json"
 )
-# comment
+# comment 2
