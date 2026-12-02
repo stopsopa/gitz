@@ -29,12 +29,8 @@ fn gitz_in_path() -> Result<(), String> {
     }
 }
 
-/**
- * What ties a clone to gitz, all of it inside .git (nothing of it is cloned or pushed):
- * definitions in .git/config, the block in .git/info/attributes, the hooks.
- * Safe to run again. Returns lines which say what was done.
- */
-fn connect(repo: &Repo, list: &[String]) -> Result<Vec<String>, String> {
+// What makes gitz impossible in this repository, checked before anything is written.
+fn preflight(repo: &Repo) -> Result<(), String> {
     gitz_in_path()?;
 
     let others = repo.other_filters()?;
@@ -46,6 +42,17 @@ fn connect(repo: &Repo, list: &[String]) -> Result<Vec<String>, String> {
             shown.join(", ")
         ));
     }
+
+    Ok(())
+}
+
+/**
+ * What ties a clone to gitz, all of it inside .git (nothing of it is cloned or pushed):
+ * definitions in .git/config, the block in .git/info/attributes, the hooks.
+ * Safe to run again. Returns lines which say what was done.
+ */
+fn connect(repo: &Repo, list: &[String]) -> Result<Vec<String>, String> {
+    preflight(repo)?;
 
     let mut done = Vec::new();
     if !repo.missing_settings().is_empty() {
@@ -141,6 +148,7 @@ pub fn init(args: &[String]) -> Result<i32, String> {
     // a broken gitz.sh is said before anything is changed
     let existing = config::load(&repo.root)?;
 
+    preflight(&repo)?;
     let created = existing.is_none() && create_config(&repo)?;
     let list = existing.unwrap_or_default();
 
@@ -251,6 +259,7 @@ pub fn add(args: &[String]) -> Result<i32, String> {
     crypto::check_agent(&key)?;
     let cwd = std::env::current_dir().map_err(|e| format!("can't read the current directory: {e}"))?;
 
+    preflight(&repo)?;
     if create_config(&repo)? {
         println!("created {CONFIG} (the list of encrypted files)");
     }

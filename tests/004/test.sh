@@ -70,12 +70,12 @@ EXPECTED_STDERR=""
 EXPECTED_CODE="128"
 test "key not in the agent: git add of any file fails in a repository which lists files"
 
-COMMAND='cd "${WORK}/a" && rm .env && git checkout .env 2>&1 | has "has to be loaded in the ssh-agent" "smudge filter"; ls .env 2>&1 | has "No such file"'
+COMMAND='cd "${WORK}/a" && rm .env && git checkout .env 2>&1 | has "has to be loaded in the ssh-agent" "smudge filter"; [[ -e .env ]] || echo "no .env was written"'
 EXPECTED_STDOUT="has to be loaded in the ssh-agent
 smudge filter
-No such file"
+no .env was written"
 EXPECTED_STDERR=""
-EXPECTED_CODE="1"
+EXPECTED_CODE="0"
 test "key not in the agent: git checkout of a listed file fails, no encrypted file is written instead"
 
 # ---------- GITZ_SSH_KEY is not defined ----------
@@ -173,12 +173,22 @@ EXPECTED_STDERR=""
 EXPECTED_CODE="0"
 test "renamed file: the filter refuses to store the new path plain"
 
-COMMAND='cd "${WORK}/a" && git commit -m "rename" 2>&1 | has ">secrets/token.txt< is on the list of gitz.sh but it is not in the commit" "the commit is stopped"'
+# The hook is asked directly: "git commit" itself may look at the working directory first and
+# then already the filter stops it (exit code 128), depending on timestamps. See the next test.
+COMMAND='cd "${WORK}/a" && gitz hook pre-commit 2>&1 | has ">secrets/token.txt< is on the list of gitz.sh but it is not in the commit" "the commit is stopped"'
 EXPECTED_STDOUT=">secrets/token.txt< is on the list of gitz.sh but it is not in the commit
 the commit is stopped"
 EXPECTED_STDERR=""
 EXPECTED_CODE="1"
-test "renamed file: the commit is stopped, the old path is listed but gone"
+test "renamed file: the pre-commit hook stops, the old path is listed but gone"
+
+# whichever of the two guards git reaches first (the filter or the hook): no commit
+COMMAND='cd "${WORK}/a" && git commit -m "rename" > /dev/null 2>&1; [[ "${?}" != "0" ]] && echo "git commit failed"; git log --format=%s -1'
+EXPECTED_STDOUT="git commit failed
+token encrypted again"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "renamed file: git commit is stopped, no commit is made"
 
 COMMAND='cd "${WORK}/a" && gitz add secrets/renamed.txt > /dev/null && gitz remove secrets/token.txt && git commit -q -m "rename" 2>&1 && kind a HEAD:secrets/renamed.txt && cat secrets/renamed.txt && git status --short && echo "clean"'
 EXPECTED_STDOUT="removed from the list (the file doesn't exist): secrets/token.txt

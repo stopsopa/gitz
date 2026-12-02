@@ -112,24 +112,25 @@ new_repo l
   git commit -q -m "a file with another filter"
 ) || fail "setup of repository l failed"
 
-COMMAND='cd "${WORK}/l" && gitz init 2>&1 | has "this repository uses another filter of git for 1 file(s): file.big (filter=lfs)" "gitz can'"'"'t be used here"; ls gitz.sh .git/info/attributes 2>&1 | grep -c "No such file"; git config --local --get filter.gitz.process'
+COMMAND='cd "${WORK}/l" && gitz init 2>&1 | has "this repository uses another filter of git for 1 file(s): file.big (filter=lfs)" "gitz can'"'"'t be used here"; [[ -e gitz.sh ]] || echo "no gitz.sh"; [[ -e .git/info/attributes ]] || echo "no .git/info/attributes"; git config --local --get filter.gitz.process'
 EXPECTED_STDOUT="this repository uses another filter of git for 1 file(s): file.big (filter=lfs)
 gitz can't be used here
-1"
+no gitz.sh
+no .git/info/attributes"
 EXPECTED_STDERR=""
 EXPECTED_CODE="1"
-test "a repository which uses another filter (git-lfs): init stops, no filter of gitz is defined"
+test "a repository which uses another filter (git-lfs): init stops, nothing is written"
 
 # ---------- the template ----------
 
 new_repo t
 
-COMMAND='cd "${WORK}/t" && GITZ_TEMPLATE="${WORK}/no-such-template.sh" gitz init 2>&1 | has "can'"'"'t get the template of gitz.sh from >${WORK}/no-such-template.sh<" "GITZ_TEMPLATE can name another url or a local file"; ls gitz.sh 2>&1 | grep -c "No such file"'
+COMMAND='cd "${WORK}/t" && GITZ_TEMPLATE="${WORK}/no-such-template.sh" gitz init 2>&1 | has "can'"'"'t get the template of gitz.sh from >${WORK}/no-such-template.sh<" "GITZ_TEMPLATE can name another url or a local file"; [[ -e gitz.sh ]] || echo "no gitz.sh"'
 EXPECTED_STDOUT="can't get the template of gitz.sh from >${WORK}/no-such-template.sh<
 GITZ_TEMPLATE can name another url or a local file
-1"
+no gitz.sh"
 EXPECTED_STDERR=""
-EXPECTED_CODE="1"
+EXPECTED_CODE="0"
 test "the template can't be read: init fails, no gitz.sh"
 
 printf '# my own template\nGITZ_LIST=(\n)\n' > "${WORK}/template.sh"

@@ -12,7 +12,7 @@ A repository `a` with two listed files, committed and pushed. Then, one after an
 | `GITZ_SSH_KEY` is not defined | `git add` fails and names the variable |
 | `gitz.sh` is broken (a variable in the list, a directory on the list) | `git add` fails with the line and the reason. `gitz.sh` itself can still be staged: that is how it is repaired |
 | the line of a file is deleted from `gitz.sh` by hand | the filter refuses to store that file plain (`git add`, `git commit -a`), the staged version stays encrypted |
-| a listed file is renamed (`git mv`) | the new path is refused by the filter; the commit is stopped by `pre-commit` because the old path is listed but gone |
+| a listed file is renamed (`git mv`) | the new path is refused by the filter; the `pre-commit` hook (asked directly) stops because the old path is listed but gone; `git commit` makes no commit, whichever of the two guards git reaches first |
 
 And the allowed ways:
 
