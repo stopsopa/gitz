@@ -16,6 +16,7 @@ Each release has its own `## vX.Y.Z` section. The release workflow copies the se
   - anything of gitz in the global or system git config (normally nothing)
 - A setting which is missing or has another value is named with the value it should have, and `gitz status` ends with exit code 1. `gitz init` repairs it.
 - The part says that `gitz init` writes all of it (once in every clone, right after `git clone`) and that `gitz.sh` is the source of truth.
+- **`gitz status`: will the key be in the ssh-agent after a restart.** macOS: `ok` / `no` for "the passphrase of this key is in the Keychain" (checked by loading the keys of the Keychain into a throwaway ssh-agent, the agent of the user is not touched), with the commands to store it (`/usr/bin/ssh-add --apple-use-keychain <key>`) and to load it at login. Linux: says that it can't be checked, with the ways to do it. Both: whether a startup file of the shell runs `ssh-add`. It never changes the exit code; `GITZ_CHECK_RESTART=false` switches it off.
 - **`pre-commit` stops every commit when the filter is not set up any more** (`.git/info/attributes` deleted, or the filter removed from `.git/config`), and says `gitz init`. Before, it only said that a listed file is stored plain and advised `git add --renormalize`, which does nothing while the filter is off.
 
 Already committed after `v0.0.1`:

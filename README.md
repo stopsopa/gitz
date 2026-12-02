@@ -123,6 +123,29 @@ export GITZ_SSH_KEY="$(ssh-keygen -lf ~/.ssh/gitz.pub | cut -d " " -f 2)"
 A fingerprint needs no key file on the machine at all, only the key in the agent (e.g. an
 agent forwarded over ssh). `gitz status` prints the fingerprint of the key in use.
 
+**After a restart** the ssh-agent is empty again and the key has to come back into it.
+`gitz status` has a line about it, with the commands for your machine:
+
+- **macOS**: store the passphrase of the key in the Keychain once, and let a startup file of
+  your shell load the keys of the Keychain at every login:
+
+  ```sh
+  /usr/bin/ssh-add --apple-use-keychain ~/.ssh/gitz                       # once, asks for the passphrase
+  echo '/usr/bin/ssh-add -q --apple-load-keychain' >> ~/.zprofile         # zsh (bash: ~/.bash_profile)
+  ```
+
+  `gitz status` says `ok` (green) or `no` (red) for "the passphrase of this key is in the
+  Keychain". It finds out by loading the keys of the Keychain into a throwaway ssh-agent of
+  its own; yours is not touched. `/usr/bin/ssh-add` is the one of macOS (another `ssh-add`
+  doesn't know these options)
+- **Linux**: there is no common place which records it, so `gitz status` says that it can't
+  check (`??`). A line in `~/.profile` (`ssh-add -q ~/.ssh/gitz`, asks for the passphrase once
+  per login), the program `keychain`, or the key wallet of the desktop (GNOME Keyring, KDE
+  Wallet)
+
+On both it also says whether a startup file of your shell runs `ssh-add` at all. This line
+never changes the exit code of `gitz status`; `GITZ_CHECK_RESTART=false` switches it off.
+
 **Back up `~/.ssh/gitz` (the private key).** Without it the encrypted files can't be read by
 anybody, with it everybody can read them.
 
@@ -228,6 +251,8 @@ gitz status
 ok   gitz.sh: 2 file(s) listed
 ok   GITZ_SSH_KEY: /Users/you/.ssh/gitz.pub (SHA256:jxxR...)
 ok   ssh-agent: the key is loaded, a signature was made
+ok   after a restart (macOS): the passphrase of this key is in the Keychain (for /Users/you/.ssh/gitz)
+       ...
 ok   filters: defined in .git/config, "* filter=gitz" in .git/info/attributes
 ok   hooks: pre-commit, pre-push, post-checkout, post-merge
 
@@ -366,6 +391,7 @@ Called by git, not by you: `gitz filter-process`, `clean`, `smudge`, `textconv`,
 |---|---|---|
 | `GITZ_SSH_KEY` | | **required.** Which key of the ssh-agent: the path of its private key file, of its public key file (`*.pub`), or its fingerprint `SHA256:...` ([the key](#the-key)). Without it everything fails except `gitz init`, `gitz verify`, `--help`, `--version` |
 | `SSH_AUTH_SOCK` | | the ssh-agent which has that key loaded |
+| `GITZ_CHECK_RESTART` | `true` | `false`: `gitz status` doesn't check whether the key comes back after a restart |
 | `GITZ_TEMPLATE` | `https://raw.githubusercontent.com/stopsopa/gitz/main/gitz.template.sh` | `gitz init`: where the template of `gitz.sh` comes from, an url or a local file |
 | `GITZ_RELEASES` | `https://github.com/stopsopa/gitz/releases` | `gitz --update`: an url or a local directory |
 | `GITZ_CONFIRM` | `true` | `false`: `gitz --update` doesn't ask |

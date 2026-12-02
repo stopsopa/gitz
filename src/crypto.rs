@@ -112,6 +112,22 @@ fn public_blob_of_private(text: &str) -> Option<Vec<u8>> {
     Some(blob.to_vec())
 }
 
+/**
+ * Does the private key file have a passphrase? Read from the part of the file which is never
+ * encrypted: the name of its cipher ("none": no passphrase). None: can't be told (no such
+ * file, an old format).
+ */
+pub fn private_key_has_passphrase(path: &str) -> Option<bool> {
+    const BEGIN: &str = "-----BEGIN OPENSSH PRIVATE KEY-----";
+    const END: &str = "-----END OPENSSH PRIVATE KEY-----";
+    let text = fs::read(expand_tilde(path)).ok().map(|bytes| String::from_utf8_lossy(&bytes).to_string())?;
+    let body = text.split_once(BEGIN)?.1.split_once(END)?.0;
+    let data = base64_decode(body)?;
+    let rest = data.strip_prefix(b"openssh-key-v1\0")?;
+    let (cipher, _) = wire_string(rest, 0)?;
+    Some(cipher != b"none")
+}
+
 fn supported(name: &str, value: &str, blob: &[u8]) -> Result<(), String> {
     let kind = ssenc::ssh_key_type(blob).map_err(|e| format!("{name}=>{value}<: {e}"))?;
     if kind != "ssh-ed25519" && kind != "ssh-rsa" {

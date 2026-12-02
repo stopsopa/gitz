@@ -27,3 +27,7 @@ Also checked:
   `.git/info/attributes`, the hooks, and what `git check-attr` answers for every listed file.
   A setting changed by hand and a removed one are named with the expected value; `gitz init`
   repairs them
+- `gitz status` has one line about **the next restart** (will the key be in the ssh-agent
+  again). What it says depends on the machine, so the test checks only that the line is
+  there, that it doesn't change the exit code, and that `GITZ_CHECK_RESTART=false` (which
+  every other test uses) removes it

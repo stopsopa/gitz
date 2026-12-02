@@ -9,6 +9,7 @@
  *   filter.rs     called by git: clean, smudge, textconv, merge
  *   guard.rs      called by git (hooks) and by a person / CI: verify
  *   commands.rs   called by a person: init, add, remove, status, rekey
+ *   login.rs      gitz status: will the key be in the ssh-agent after a restart
  *   update.rs     gitz --update
  */
 mod commands;
@@ -16,6 +17,7 @@ mod config;
 mod crypto;
 mod filter;
 mod guard;
+mod login;
 mod repo;
 mod update;
 mod util;
@@ -31,7 +33,7 @@ struct Var {
     about: &'static str,
 }
 
-const VARS: [Var; 5] = [
+const VARS: [Var; 6] = [
     Var {
         name: crypto::ENV_KEY,
         default: "",
@@ -41,6 +43,11 @@ const VARS: [Var; 5] = [
         name: "SSH_AUTH_SOCK",
         default: "",
         about: "the ssh-agent which has that key loaded (set by the agent itself)",
+    },
+    Var {
+        name: login::ENV_CHECK,
+        default: "true",
+        about: "false: gitz status doesn't check whether the key comes back after a restart (macOS: the check loads the keys of the Keychain into a throwaway ssh-agent)",
     },
     Var {
         name: config::ENV_TEMPLATE,

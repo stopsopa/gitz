@@ -628,6 +628,12 @@ pub fn status(args: &[String]) -> Result<i32, String> {
                 }
                 Err(e) => fine = line(false, format!("ssh-agent: {e}")) && fine,
             }
+            // about the next restart, not about now: it doesn't change the exit code
+            if env(crate::login::ENV_CHECK).as_deref() != Some("false") {
+                for text in crate::login::report(&key) {
+                    println!("{text}");
+                }
+            }
             Some(key)
         }
         Err(e) => {

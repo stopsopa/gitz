@@ -113,6 +113,8 @@ fi
 
 export GITZ_TEMPLATE="${_ROOT}/gitz.template.sh"
 export NO_COLOR="1"
+# gitz status: without the part about the next restart (it is about your machine, not about the example)
+export GITZ_CHECK_RESTART="false"
 
 T="${_DIR}/tmp"
 

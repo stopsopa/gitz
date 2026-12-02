@@ -36,6 +36,7 @@
 #                   The agent of the developer is never asked and never changed
 #   GITZ_SSH_KEY    ${KEY1}
 #   GITZ_TEMPLATE   ${_ROOT}/gitz.template.sh (no network in the tests)
+#   GITZ_CHECK_RESTART   false: gitz status doesn't look at the Keychain / startup files
 #
 # Helpers for COMMAND:
 #   has <fragment> ...       filter: prints (one per line, in the order given) those fragments
@@ -106,6 +107,9 @@ done
 export PATH="$(dirname "${BIN}"):${PATH}"
 export GITZ_TEMPLATE="${_ROOT}/gitz.template.sh"
 export NO_COLOR="1"
+# "gitz status" would look into the Keychain of the developer (macOS) on every call: only the
+# test which is about that line switches it on
+export GITZ_CHECK_RESTART="false"
 
 function gitz {
   "${BIN}" "${@}"

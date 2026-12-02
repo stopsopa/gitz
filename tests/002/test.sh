@@ -234,6 +234,16 @@ EXPECTED_STDERR=""
 EXPECTED_CODE="0"
 test "status: a setting changed and a setting removed in .git/config are named; gitz init repairs them"
 
+# The line about the next restart: what it says depends on the machine (macOS: the Keychain of
+# whoever runs the test, Linux: it can't be checked), so only its presence is tested, that it
+# doesn't change the exit code, and that GITZ_CHECK_RESTART=false removes it.
+COMMAND='cd "${WORK}/a" && GITZ_CHECK_RESTART=true gitz status | grep -c "^.... after a restart"; gitz status | grep -c "after a restart"'
+EXPECTED_STDOUT="1
+0"
+EXPECTED_STDERR=""
+EXPECTED_CODE="1"
+test "status: one line about the next restart, exit code not changed; GITZ_CHECK_RESTART=false: no such line"
+
 # the command which status printed gives the fingerprint status showed
 COMMAND='cd "${WORK}/a" && eval "$(gitz status | tail -n 1)"'
 EXPECTED_STDOUT="${FP1}"
