@@ -1,0 +1,640 @@
+/**
+ * The commands a person calls: gitz init, add, remove, status, rekey.
+ * All of them work on the repository of the current directory (any directory inside it).
+ */
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+
+use crate::config::{self, CONFIG, ENV_TEMPLATE, TEMPLATE_URL};
+use crate::crypto::{self, KeyRef, ENV_KEY};
+use crate::guard::Checker;
+use crate::repo::Repo;
+use crate::util::{env, fetch, green_out, join, red_out, run, write_atomic, yellow_out};
+
+// ------------------------------------------------------------------------- init
+
+// the gitz which git will start (filters, hooks) is the "gitz" of PATH
+fn gitz_in_path() -> Result<(), String> {
+    match run("gitz", &["--version"], None, None) {
+        Ok(out) if out.success() => Ok(()),
+        _ => Err(format!(
+            "command >gitz< is not found in PATH: git starts gitz by that name (filters, hooks), so it has to be there.\n  this binary is >{}<: put its directory into PATH, e.g.\n    export PATH=\"{}:${{PATH}}\"",
+            std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default(),
+            std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(|d| d.display().to_string()))
+                .unwrap_or_default()
+        )),
+    }
+}
+
+/**
+ * What ties a clone to gitz, all of it inside .git (nothing of it is cloned or pushed):
+ * definitions in .git/config, the block in .git/info/attributes, the hooks.
+ * Safe to run again. Returns lines which say what was done.
+ */
+fn connect(repo: &Repo, list: &[String]) -> Result<Vec<String>, String> {
+    gitz_in_path()?;
+
+    let others = repo.other_filters()?;
+    if !others.is_empty() {
+        let shown: Vec<String> = others.iter().take(5).map(|(path, filter)| format!("{path} (filter={filter})")).collect();
+        return Err(format!(
+            "this repository uses another filter of git for {} file(s): {}\n  gitz puts every file of the repository through its own filter (\"* filter=gitz\"), which would turn that one off: gitz can't be used here",
+            others.len(),
+            shown.join(", ")
+        ));
+    }
+
+    let mut done = Vec::new();
+    if !repo.missing_settings().is_empty() {
+        repo.write_settings()?;
+        done.push("filter, diff and merge of gitz defined in .git/config".to_string());
+    }
+    if repo.write_attributes(list)? {
+        done.push(".git/info/attributes updated (\"* filter=gitz\" and the listed files)".to_string());
+    }
+    if !repo.missing_hooks().is_empty() {
+        let chained = repo.write_hooks()?;
+        done.push("hooks installed: pre-commit, pre-push, post-checkout, post-merge".to_string());
+        for name in chained {
+            done.push(format!("the hook {name} which was there is kept as {name}.pre-gitz and is called first"));
+        }
+    }
+    Ok(done)
+}
+
+fn connected(repo: &Repo) -> bool {
+    repo.missing_settings().is_empty() && repo.has_filter_for_all() && repo.missing_hooks().is_empty()
+}
+
+fn template() -> Result<String, String> {
+    let source = env(ENV_TEMPLATE).unwrap_or_else(|| TEMPLATE_URL.to_string());
+    let content = fetch(&source).map_err(|e| {
+        format!("can't get the template of {CONFIG} from >{source}<: {e}\n  ({ENV_TEMPLATE} can name another url or a local file)")
+    })?;
+    let text = String::from_utf8(content).map_err(|_| format!("the template >{source}< is not a text"))?;
+    config::parse(&text).map_err(|e| format!("the template >{source}< is not a valid {CONFIG}: {e}"))?;
+    Ok(text)
+}
+
+// Ok(true): gitz.sh was created
+fn create_config(repo: &Repo) -> Result<bool, String> {
+    let file = repo.root.join(CONFIG);
+    if file.exists() {
+        return Ok(false);
+    }
+    fs::write(&file, template()?).map_err(|e| format!("can't write >{}<: {e}", file.display()))?;
+    Ok(true)
+}
+
+/**
+ * A clone made before "gitz init" has the listed files in the working directory as they are
+ * stored: encrypted. They are decrypted in place.
+ * Only files which still are exactly the staged version are touched, and all of them are
+ * decrypted before the first one is written: a key which can't open them changes nothing.
+ */
+fn decrypt_working_files(repo: &Repo, list: &[String]) -> Result<Vec<String>, String> {
+    let index = repo.index()?;
+    let mut checker = Checker::new(repo)?;
+    let mut encrypted: Vec<(String, Vec<u8>)> = Vec::new();
+    for path in list {
+        let Some(id) = index.get(path) else { continue };
+        let Ok(content) = fs::read(repo.root.join(path)) else { continue };
+        if crypto::is_encrypted(&content) && checker.blob(id)?.as_deref() == Some(&content[..]) {
+            encrypted.push((path.clone(), content));
+        }
+    }
+    drop(checker);
+    if encrypted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let key = crypto::env_key()?;
+    crypto::check_agent(&key)?;
+
+    let mut plain: Vec<(String, Vec<u8>)> = Vec::new();
+    for (path, content) in &encrypted {
+        plain.push((path.clone(), crypto::decrypt(content, &key).map_err(|e| format!(">{path}<: {e}"))?));
+    }
+    for (path, content) in &plain {
+        let file = repo.root.join(path);
+        let permissions = fs::metadata(&file).map(|m| m.permissions()).ok();
+        write_atomic(&file, content)?;
+        if let Some(permissions) = permissions {
+            let _ = fs::set_permissions(&file, permissions);
+        }
+    }
+    // git remembers the size of the file it wrote (the encrypted one) and calls a file with
+    // another size "modified" without asking the filter. git add goes through the filter, gets
+    // the very same stored version, and remembers the file as it is now.
+    let paths: Vec<String> = plain.into_iter().map(|(path, _)| path).collect();
+    restage(repo, &paths)?;
+    Ok(paths)
+}
+
+pub fn init(args: &[String]) -> Result<i32, String> {
+    if !args.is_empty() {
+        return Err("usage: gitz init   (no arguments, in a git repository)".to_string());
+    }
+    let repo = Repo::find()?;
+    // a broken gitz.sh is said before anything is changed
+    let existing = config::load(&repo.root)?;
+
+    let created = existing.is_none() && create_config(&repo)?;
+    let list = existing.unwrap_or_default();
+
+    let done = connect(&repo, &list)?;
+    if created {
+        println!("created {CONFIG} (the list of encrypted files, commit it)");
+    }
+    for line in &done {
+        println!("{line}");
+    }
+    if !created && done.is_empty() {
+        println!("everything is already in place");
+    }
+
+    if !list.is_empty() {
+        match decrypt_working_files(&repo, &list) {
+            Ok(paths) if !paths.is_empty() => println!("{}", green_out(&format!("decrypted: {}", join(&paths)))),
+            Ok(_) => {}
+            Err(e) => {
+                println!(
+                    "{}",
+                    yellow_out(&format!(
+                        "the listed files stay encrypted in the working directory: {e}\n  then run again: gitz init"
+                    ))
+                );
+                return Ok(1);
+            }
+        }
+    }
+
+    println!("{}", green_out("gitz is ready in this repository."));
+    if list.is_empty() {
+        println!("next: gitz add <file or directory>...");
+    }
+    if env(ENV_KEY).is_none() {
+        println!("{}", yellow_out(&format!("{}", crypto::undefined())));
+    }
+    Ok(0)
+}
+
+// ------------------------------------------------------------------------- add / remove
+
+// "." and ".." resolved without touching the disk
+fn normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+// an argument (relative to the current directory, or absolute) -> path relative to the root of the repository
+fn in_repo(repo: &Repo, cwd: &Path, arg: &str) -> Result<String, String> {
+    let absolute = normalize(&cwd.join(arg));
+    let root = fs::canonicalize(&repo.root).unwrap_or_else(|_| repo.root.clone());
+    // the directory of the file is resolved (symlinks), the file itself is not: it may be gone
+    let resolved = match (absolute.parent(), absolute.file_name()) {
+        (Some(dir), Some(name)) => fs::canonicalize(dir).map(|d| d.join(name)).unwrap_or(absolute.clone()),
+        _ => fs::canonicalize(&absolute).unwrap_or(absolute.clone()),
+    };
+    let relative = resolved
+        .strip_prefix(&root)
+        .map_err(|_| format!(">{arg}< is not inside this repository (>{}<)", root.display()))?;
+    relative
+        .to_str()
+        .map(str::to_string)
+        .ok_or_else(|| format!(">{arg}<: the path is not valid UTF-8"))
+}
+
+fn read_config(repo: &Repo) -> Result<String, String> {
+    let file = repo.root.join(CONFIG);
+    fs::read_to_string(&file).map_err(|e| format!("can't read >{}<: {e}", file.display()))
+}
+
+// git add of the paths, also when git thinks they did not change (they go through the filter again)
+fn restage(repo: &Repo, paths: &[String]) -> Result<(), String> {
+    let mut stdin = Vec::new();
+    for path in paths {
+        stdin.extend_from_slice(path.as_bytes());
+        stdin.push(0);
+    }
+    for extra in [None, Some("--renormalize")] {
+        let mut args = vec!["add"];
+        args.extend(extra);
+        args.extend(["--pathspec-from-file=-", "--pathspec-file-nul", "--"]);
+        // paths are taken literally, a * in a file name is not a pattern
+        let out = run("git", &[&["--literal-pathspecs"], &args[..]].concat(), Some(&repo.root), Some(&stdin))
+            .map_err(|e| format!("can't run git: {e}"))?;
+        if !out.success() {
+            return Err(format!("git {} failed: {}", args.join(" "), out.stderr_text().trim()));
+        }
+    }
+    Ok(())
+}
+
+pub fn add(args: &[String]) -> Result<i32, String> {
+    if args.is_empty() || args.iter().any(|a| a.starts_with('-')) {
+        return Err("usage: gitz add <file or directory>...".to_string());
+    }
+    let repo = Repo::find()?;
+    let key = crypto::env_key()?;
+    crypto::check_agent(&key)?;
+    let cwd = std::env::current_dir().map_err(|e| format!("can't read the current directory: {e}"))?;
+
+    if create_config(&repo)? {
+        println!("created {CONFIG} (the list of encrypted files)");
+    }
+    let listed = config::load(&repo.root)?.unwrap_or_default();
+
+    // every argument -> files
+    let mut found: Vec<String> = Vec::new();
+    for arg in args {
+        let path = in_repo(&repo, &cwd, arg)?;
+        let absolute = repo.root.join(&path);
+        if absolute.is_dir() {
+            // tracked + new files, without what git ignores
+            let spec = if path.is_empty() { ".".to_string() } else { path.clone() };
+            let files = repo.names(&["--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", &spec])?;
+            let files: Vec<String> = files.into_iter().filter(|f| f != CONFIG && repo.root.join(f).is_file()).collect();
+            if files.is_empty() {
+                return Err(format!("directory >{arg}< has no files to add (ignored files are skipped)"));
+            }
+            found.extend(files);
+        } else if absolute.is_file() {
+            if repo.ok(&["check-ignore", "-q", "--", &path]) && !repo.index()?.contains_key(&path) {
+                return Err(format!(">{arg}< is ignored by git (.gitignore): it is never committed, there is nothing to encrypt"));
+            }
+            found.push(path);
+        } else {
+            return Err(format!(">{arg}< is not an existing file or directory"));
+        }
+    }
+
+    let mut new: Vec<String> = Vec::new();
+    for path in found {
+        config::valid(&path)?;
+        if listed.contains(&path) {
+            println!("already on the list: {path}");
+        } else if !new.contains(&path) {
+            new.push(path);
+        }
+    }
+    if new.is_empty() {
+        println!("nothing to add");
+        return Ok(0);
+    }
+
+    // which of them git already has plain: said at the end
+    let mut checker = Checker::new(&repo)?;
+    let mut in_history = Vec::new();
+    for path in &new {
+        if checker.blob(&format!("HEAD:{path}"))?.is_some_and(|content| !crypto::is_encrypted(&content)) {
+            in_history.push(path.clone());
+        }
+    }
+    drop(checker);
+
+    let before = read_config(&repo)?;
+    let text = config::add(&before, &new)?;
+    write_atomic(&repo.root.join(CONFIG), text.as_bytes())?;
+
+    // all or nothing: when the files can't be staged encrypted, the list is as it was
+    if let Err(e) = stage_added(&repo, &new) {
+        write_atomic(&repo.root.join(CONFIG), before.as_bytes())?;
+        if let Ok(Some(list)) = config::load(&repo.root) {
+            let _ = repo.write_attributes(&list);
+        }
+        return Err(format!("{e}\n  nothing was added: {CONFIG} is as it was"));
+    }
+
+    for path in &new {
+        println!("{}", green_out(&format!("added, staged encrypted: {path}")));
+    }
+    println!("{CONFIG} is staged too. Next: git commit");
+    if !in_history.is_empty() {
+        println!(
+            "{}",
+            yellow_out(&format!(
+                "warning: already committed PLAIN before, and it stays in the history of git: {}\n  encryption protects only the commits from now on: change the secrets which are in these files",
+                join(&in_history)
+            ))
+        );
+    }
+    Ok(0)
+}
+
+// the second half of "gitz add": the new list is already written to gitz.sh
+fn stage_added(repo: &Repo, new: &[String]) -> Result<(), String> {
+    let list = config::load(&repo.root)?.unwrap_or_default();
+
+    // a path which comes back to the list loses its permission to be stored plain
+    let mut allowed = repo.allowed_plain();
+    let size = allowed.len();
+    allowed.retain(|path| !new.contains(path));
+    if allowed.len() != size {
+        repo.set_allowed_plain(&allowed)?;
+    }
+
+    for line in connect(repo, &list)? {
+        println!("{line}");
+    }
+
+    let mut staged = vec![CONFIG.to_string()];
+    staged.extend(new.iter().cloned());
+    restage(repo, &staged)?;
+
+    // what was really staged is looked at, not what should have happened
+    let report = Checker::new(repo)?.index()?;
+    let plain: Vec<&str> = new.iter().filter(|path| report.plain.contains(path)).map(String::as_str).collect();
+    if !plain.is_empty() {
+        return Err(format!(
+            "after git add these files are still staged plain, something bypasses the filter of gitz: {}",
+            plain.join(", ")
+        ));
+    }
+    Ok(())
+}
+
+pub fn remove(args: &[String]) -> Result<i32, String> {
+    if args.is_empty() || args.iter().any(|a| a.starts_with('-')) {
+        return Err("usage: gitz remove <file>...".to_string());
+    }
+    let repo = Repo::find()?;
+    let cwd = std::env::current_dir().map_err(|e| format!("can't read the current directory: {e}"))?;
+    let listed = config::load(&repo.root)?.ok_or_else(|| format!("there is no {CONFIG} in this repository"))?;
+
+    let mut paths = Vec::new();
+    for arg in args {
+        // as written in the list first: the file itself may be gone
+        let path = if listed.contains(arg) { arg.clone() } else { in_repo(&repo, &cwd, arg)? };
+        if !listed.contains(&path) {
+            return Err(format!(">{path}< is not on the list of {CONFIG}"));
+        }
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+
+    let text = config::remove(&read_config(&repo)?, &paths)?;
+    write_atomic(&repo.root.join(CONFIG), text.as_bytes())?;
+    let list = config::load(&repo.root)?.unwrap_or_default();
+
+    // the filter refuses "stored encrypted, not listed" for everything but these
+    let mut allowed = repo.allowed_plain();
+    allowed.extend(paths.iter().cloned());
+    repo.set_allowed_plain(&allowed)?;
+    repo.write_attributes(&list)?;
+
+    let index = repo.index()?;
+    let mut staged = vec![CONFIG.to_string()];
+    staged.extend(paths.iter().filter(|p| index.contains_key(*p) && repo.root.join(p).is_file()).cloned());
+    if connected(&repo) {
+        restage(&repo, &staged)?;
+    }
+
+    for path in &paths {
+        if repo.root.join(path).is_file() {
+            println!("{}", yellow_out(&format!("removed from the list, staged PLAIN: {path}")));
+        } else {
+            println!("removed from the list (the file doesn't exist): {path}");
+        }
+    }
+    println!("{CONFIG} is staged too. The next commit stores these files plain (the older commits keep the encrypted versions).");
+    Ok(0)
+}
+
+// ------------------------------------------------------------------------- status
+
+fn mark(ok: bool) -> String {
+    if ok {
+        green_out("ok  ")
+    } else {
+        red_out("FAIL")
+    }
+}
+
+// how one stored version of a listed file looks, and whether it is a problem
+fn stored_state(keys: Option<&Vec<String>>, present: bool, mine: Option<&str>) -> (String, bool) {
+    match (present, keys) {
+        (false, _) => ("-".to_string(), true),
+        (true, None) => (red_out("PLAIN"), false),
+        (true, Some(keys)) => {
+            let ok = mine.is_none_or(|mine| keys.iter().any(|k| k == mine));
+            let text = format!("encrypted [{}]", keys.join(", "));
+            (if ok { text } else { format!("{text} {}", red_out("(not the key of GITZ_SSH_KEY)")) }, ok)
+        }
+    }
+}
+
+pub fn status(args: &[String]) -> Result<i32, String> {
+    if !args.is_empty() {
+        return Err("usage: gitz status   (no arguments)".to_string());
+    }
+    let repo = Repo::find()?;
+    let mut fine = true;
+    let line = |ok: bool, text: String| {
+        println!("{} {text}", mark(ok));
+        ok
+    };
+
+    // --- the health lines
+    let list = match config::load(&repo.root) {
+        Ok(Some(list)) => {
+            line(true, format!("{CONFIG}: {} file(s) listed", list.len()));
+            list
+        }
+        Ok(None) => {
+            line(true, format!("{CONFIG}: not here, gitz does nothing in this repository (to start: gitz init)"));
+            Vec::new()
+        }
+        Err(e) => {
+            fine = line(false, e) && fine;
+            Vec::new()
+        }
+    };
+
+    let key: Option<KeyRef> = match crypto::env_key() {
+        Ok(key) => {
+            line(true, format!("{ENV_KEY}: {} ({})", key.file.clone().unwrap_or_else(|| "a fingerprint".to_string()), key.fingerprint));
+            match crypto::check_agent(&key) {
+                Ok(()) => {
+                    line(true, "ssh-agent: the key is loaded, a signature was made".to_string());
+                }
+                Err(e) => fine = line(false, format!("ssh-agent: {e}")) && fine,
+            }
+            Some(key)
+        }
+        Err(e) => {
+            fine = line(false, e) && fine;
+            None
+        }
+    };
+
+    let missing = repo.missing_settings();
+    let hooks = repo.missing_hooks();
+    if missing.is_empty() && repo.has_filter_for_all() {
+        line(true, "filters: defined in .git/config, \"* filter=gitz\" in .git/info/attributes".to_string());
+    } else {
+        fine = line(false, "filters: not set up in this clone, nothing is encrypted or decrypted here  ->  gitz init".to_string()) && fine;
+    }
+    if hooks.is_empty() {
+        line(true, "hooks: pre-commit, pre-push, post-checkout, post-merge".to_string());
+    } else {
+        fine = line(false, format!("hooks: missing {}  ->  gitz init", join(&hooks))) && fine;
+    }
+    match gitz_in_path() {
+        Ok(()) => {}
+        Err(_) => fine = line(false, "command gitz is not in PATH: git can't start the filters and the hooks".to_string()) && fine,
+    }
+
+    if list.is_empty() {
+        return Ok(if fine { 0 } else { 1 });
+    }
+
+    // --- the files
+    let mut checker = Checker::new(&repo)?;
+    let mine = key.as_ref().map(|k| k.fingerprint.as_str());
+    let upstream = repo.git(&["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]).ok();
+    let mut snapshots: Vec<(String, Option<HashMap<String, String>>)> = vec![
+        ("staged".to_string(), Some(repo.index()?)),
+        ("last commit".to_string(), repo.tree("HEAD")?),
+    ];
+    if let Some(upstream) = &upstream {
+        snapshots.push((format!("remote ({upstream})"), repo.tree(upstream)?));
+    }
+
+    println!();
+    for path in &list {
+        println!("{path}");
+        let local = fs::read(repo.root.join(path));
+        match &local {
+            Ok(content) if crypto::is_encrypted(content) => {
+                fine = false;
+                println!("    {:<24} {}", "working directory", red_out("ENCRYPTED, not decrypted here  ->  gitz init"));
+            }
+            Ok(_) => println!("    {:<24} plain", "working directory"),
+            Err(_) => println!("    {:<24} -", "working directory"),
+        }
+        for (name, files) in &snapshots {
+            let Some(files) = files else {
+                println!("    {name:<24} -");
+                continue;
+            };
+            let keys = match files.get(path) {
+                Some(id) => checker.blob(id)?.and_then(|content| crypto::slots(&content)),
+                None => None,
+            };
+            let (text, ok) = stored_state(keys.as_ref(), files.contains_key(path), mine);
+            fine = fine && ok;
+            println!("    {name:<24} {text}");
+        }
+    }
+
+    println!();
+    match &key {
+        Some(key) => {
+            println!("fingerprint of the key of {ENV_KEY}, to compare with the list above:");
+            println!("    {}", key.fingerprint_command());
+        }
+        None => println!("fingerprints of the keys in the ssh-agent, to compare with the list above:\n    ssh-add -l"),
+    }
+    Ok(if fine { 0 } else { 1 })
+}
+
+// ------------------------------------------------------------------------- rekey
+
+pub fn rekey(args: &[String]) -> Result<i32, String> {
+    let rewrap = args.iter().any(|a| a == "--rewrap-only");
+    let values: Vec<&String> = args.iter().filter(|a| *a != "--rewrap-only").collect();
+    let [value] = values[..] else {
+        return Err("usage: gitz rekey <new key> [--rewrap-only]\n  <new key>: the path of a public key file (*.pub) or a fingerprint (SHA256:...), loaded in the ssh-agent like the current one".to_string());
+    };
+    if value.starts_with('-') {
+        return Err(format!("unknown option >{value}< (gitz rekey <new key> [--rewrap-only])"));
+    }
+    let repo = Repo::find()?;
+    let old = crypto::env_key()?;
+    let new = crypto::key_from("<new key>", value)?;
+    if old.fingerprint == new.fingerprint {
+        return Err(format!("the new key is the key of {ENV_KEY} ({}): nothing to do", old.fingerprint));
+    }
+    crypto::check_agent(&old)?;
+    crypto::check_agent(&new)?;
+
+    let list = config::load(&repo.root)?.unwrap_or_default();
+    if list.is_empty() {
+        return Err(format!("nothing is listed in {CONFIG}"));
+    }
+
+    // the staged versions are rewritten: path -> (mode, id)
+    let mut entries: HashMap<String, (String, String)> = HashMap::new();
+    for entry in repo.names(&["ls-files", "-s", "-z"])? {
+        let Some((meta, path)) = entry.split_once('\t') else { continue };
+        let parts: Vec<&str> = meta.split(' ').collect();
+        if let [mode, id, "0"] = parts[..] {
+            entries.insert(path.to_string(), (mode.to_string(), id.to_string()));
+        }
+    }
+
+    // everything is prepared first: one file which can't be opened and nothing is changed
+    let mut checker = Checker::new(&repo)?;
+    let mut prepared: Vec<(String, String, Vec<u8>)> = Vec::new();
+    let mut skipped = Vec::new();
+    for path in &list {
+        let Some((mode, id)) = entries.get(path) else {
+            skipped.push(format!("{path} (not in git)"));
+            continue;
+        };
+        let content = checker.blob(id)?.unwrap_or_default();
+        if !crypto::is_encrypted(&content) {
+            return Err(format!(">{path}< is staged PLAIN, encrypt it first: git add --renormalize -- \"{path}\""));
+        }
+        if crypto::slots(&content).is_some_and(|keys| keys == vec![new.fingerprint.clone()]) {
+            skipped.push(format!("{path} (already for the new key)"));
+            continue;
+        }
+        let rekeyed = crypto::rekey(&content, &old, &new, rewrap).map_err(|e| format!(">{path}<: {e}"))?;
+        prepared.push((path.clone(), mode.clone(), rekeyed));
+    }
+    drop(checker);
+
+    let mut seen = HashSet::new();
+    for (path, mode, content) in &prepared {
+        let id = String::from_utf8_lossy(&repo.git_stdin(&["hash-object", "-w", "--stdin"], content)?).trim().to_string();
+        repo.git(&["update-index", "--cacheinfo", &format!("{mode},{id},{path}")])?;
+        seen.insert(path.clone());
+        println!("{}", green_out(&format!("rekeyed, staged: {path}")));
+    }
+    for line in &skipped {
+        println!("skipped: {line}");
+    }
+    if prepared.is_empty() {
+        println!("nothing to rekey");
+        return Ok(0);
+    }
+
+    println!();
+    println!("old key: {}", old.fingerprint);
+    println!("new key: {}", new.fingerprint);
+    if rewrap {
+        println!("--rewrap-only: only the key lines changed. Whoever had the old key still has the data key of these files.");
+    }
+    println!();
+    println!("The staged versions are for the new key now, the working directory was not touched.");
+    println!("Next, in this order (git can't read the staged files with the old key any more):");
+    println!("    export {ENV_KEY}=\"{value}\"       (and in the startup file of your shell)");
+    println!("    git commit -m \"gitz rekey\"");
+    println!("    git push");
+    println!("The older commits can still be opened with the old key: if it leaked, change the secrets in the files too.");
+    Ok(0)
+}

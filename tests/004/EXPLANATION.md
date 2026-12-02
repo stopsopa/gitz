@@ -1,0 +1,23 @@
+# Test 004: the guards inside git (the filter)
+
+The filter of gitz is registered as `required`, for every file of the repository. This test
+checks the rule "**a misconfigured gitz stops git, a listed file never goes into git plain**"
+at the level which no flag of git can skip.
+
+A repository `a` with two listed files, committed and pushed. Then, one after another:
+
+| What is wrong | What has to happen |
+|---|---|
+| the key is not in the ssh-agent | `git add` (of a listed file and of any other file), `git commit -a` and `git checkout` fail with the `ssh-add` to run. Nothing is staged, no commit is made, no encrypted file is written to the working directory |
+| `GITZ_SSH_KEY` is not defined | `git add` fails and names the variable |
+| `gitz.sh` is broken (a variable in the list, a directory on the list) | `git add` fails with the line and the reason. `gitz.sh` itself can still be staged: that is how it is repaired |
+| the line of a file is deleted from `gitz.sh` by hand | the filter refuses to store that file plain (`git add`, `git commit -a`), the staged version stays encrypted |
+| a listed file is renamed (`git mv`) | the new path is refused by the filter; the commit is stopped by `pre-commit` because the old path is listed but gone |
+
+And the allowed ways:
+
+- `gitz remove`: the file leaves the list and is stored plain from the next commit
+- `gitz add` of a file which was committed plain before: encrypted from now on, with the
+  warning that the history keeps the plain version
+- a rename: `gitz add <new>` + `gitz remove <old>`
+- a repository whose list is empty: git works without any key, gitz stays out of the way

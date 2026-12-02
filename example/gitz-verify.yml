@@ -1,0 +1,43 @@
+# An example for a repository which uses gitz: copy this file to .github/workflows/gitz-verify.yml
+#
+# It fails the run when a file listed in gitz.sh is stored PLAIN in a pushed commit. That is
+# the one thing no local guard can catch: a commit made in a clone where "gitz init" was never
+# run (no filter, no hooks there), or pushed with "git push --no-verify".
+#
+# "gitz verify" needs no key: an encrypted file is recognized by its first lines.
+name: gitz verify
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      # the whole history: the commits of the push have to be here
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install gitz
+        run: |
+          curl -fL -o gitz https://github.com/stopsopa/gitz/releases/latest/download/gitz-linux-x64
+          chmod 755 gitz
+          ./gitz --version
+
+      # push: the commits which came with it. A new branch (no "before") or a pull request:
+      # the last commit
+      - name: No listed file is stored plain
+        run: |
+          BEFORE="${{ github.event.before }}"
+          if [ -n "${BEFORE}" ] && [ "${BEFORE}" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE}^{commit}" 2> /dev/null; then
+            ./gitz verify "${BEFORE}..${{ github.sha }}"
+          else
+            ./gitz verify "${{ github.sha }}"
+          fi

@@ -1,0 +1,166 @@
+name: CI & Release
+
+# The only workflow of this repository, one run per push:
+#
+#   every push, every PR   test -> build-matrix
+#   push of a tag          ... and then: release   (GitHub Release, what "gitz --update" downloads)
+#
+# Nothing is published when tests fail.
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+# nothing by default, every job asks for what it needs
+permissions:
+  contents: read
+
+# Every job is stopped after a few minutes: a run can never burn more than that per job,
+# whatever hangs. A newer push to the same branch cancels the run of the older one.
+# Tags are never cancelled: each one is a release.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  test:
+    name: Test on Linux x64
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+
+      # compiled crates of the previous run: without it most of the time of this job is compiling
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      # compile.sh clones the encryption library (https://github.com/stopsopa/encrypt) to
+      # __linked/encrypt. Its url is ssh (git@github.com:...), there is no ssh key here and the
+      # repository is public: https is used instead.
+      - name: Compile binary
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          /bin/bash compile.sh
+
+      # ssh-keygen, ssh-agent, ssh-add: every test has two keys and a private agent
+      - name: Check ssh tools
+        run: |
+          command -v ssh-keygen ssh-agent ssh-add
+          ssh -V
+
+      # cargo test + tests/NNN/test.sh. The step which can hang (a process waiting for something
+      # which never comes)
+      - name: Run unit and E2E tests
+        timeout-minutes: 7
+        run: /bin/bash tests/test.sh
+
+  build-matrix:
+    name: Build ${{ matrix.target }}
+    needs: test
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    strategy:
+      matrix:
+        # artifact_name: the same names src/update.rs looks for (fn asset)
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            artifact_name: gitz-darwin-arm64
+            arm_linker: false
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            artifact_name: gitz-linux-x64
+            arm_linker: false
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-latest
+            artifact_name: gitz-linux-arm64
+            arm_linker: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      # compiled crates of the previous run: the build is the slow part of this job
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      # Version is embedded only when a tag is built. Everything else is "dev",
+      # and a "dev" binary refuses to --update.
+      # linux arm64: cargo with the linker of the arm64 gcc: every crate is pure Rust, only the
+      # linking needs the other architecture.
+      - name: Build binary
+        run: |
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            export GITZ_VERSION="${{ github.ref_name }}"
+          fi
+          if [ "${{ matrix.arm_linker }}" = "true" ]; then
+            sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu
+            export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+          fi
+          GITZ_TARGET="${{ matrix.target }}" /bin/bash compile.sh
+          mkdir -p dist
+          cp bin/${{ matrix.target }}/gitz dist/${{ matrix.artifact_name }}
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: dist/${{ matrix.artifact_name }}
+
+  release:
+    name: Publish Release
+    needs: build-matrix
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      # needed for changelog.md and bash/release_notes.sh
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+
+      # bare binaries (gitz-* of every target) + SHA256SUMS.txt: the shape "gitz --update" expects from every release
+      - name: Prepare release files and checksums
+        run: |
+          mkdir -p release-dist
+          find release-artifacts -type f -exec cp {} release-dist/ \;
+          cd release-dist
+          shasum -a 256 gitz-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          cd ..
+          /bin/bash bash/release_notes.sh "${{ github.ref_name }}" "${{ github.repository }}" release-dist > release_notes.md
+          cat release_notes.md
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Release ${{ github.ref_name }}
+          draft: false
+          body_path: release_notes.md
+          files: |
+            release-dist/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

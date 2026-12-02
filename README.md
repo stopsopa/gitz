@@ -1,0 +1,355 @@
+# gitz
+
+Selected files of a git repository (`.env`, tokens, certificates) stay **plain in the working
+directory** and are stored **encrypted in git**: in `.git` and on the remote. The key comes
+from the ssh-agent which is already running in your terminal.
+
+After a one-time setup everything is plain git: `git add`, `git commit`, `git push`, `git pull`.
+
+**Encryption:** format `ssenc1` of [stopsopa/encrypt](https://github.com/stopsopa/encrypt)
+([the specification](https://github.com/stopsopa/encrypt/blob/main/SPEC.md)), compiled into the
+binary. AES-256-CTR + HMAC-SHA-256 in a SIV construction (authenticated, deterministic). Text
+files are encrypted **line by line**: an edit changes only the edited lines of the stored
+file. Binary files are stored as a blob. The key of a file is wrapped with a signature made by
+the ssh-agent (`ssh-ed25519` or `ssh-rsa`), the private key never leaves the agent.
+
+Every step of this page can be tried by hand in a throwaway directory:
+[example/SUMMARY.md](example/SUMMARY.md), or watched as one script: `/bin/bash example/auto.sh`.
+
+1. [Install](#1-install)
+2. [The first repository](#2-the-first-repository)
+3. [Every day](#3-every-day)
+4. [Another clone](#4-another-clone)
+5. [The list: gitz.sh](#5-the-list-gitzsh)
+6. [Is it really encrypted: status, verify](#6-is-it-really-encrypted-status-verify)
+7. [Another key: rekey](#7-another-key-rekey)
+8. [What stops what](#8-what-stops-what)
+9. Reference: [commands](#commands), [environment variables](#environment-variables), [what gitz writes](#what-gitz-writes), [update](#update), [development](#development)
+
+## 1. Install
+
+### Download and verify
+
+Go to [GitHub Releases](https://github.com/stopsopa/gitz/releases), open the release you want
+(the latest one normally) and run the block of your platform (`gitz-darwin-arm64`,
+`gitz-linux-x64`, `gitz-linux-arm64`). It creates a new temporary directory, `cd`s into it,
+downloads the binary there as `gitz` and verifies its checksum.
+
+The verification has to end with `gitz: OK`. Then come back here, **in the same terminal**
+(you are in the directory with the downloaded file).
+
+Or build it instead: `/bin/bash compile.sh` gives `bin/<arch>/gitz`.
+
+### Install
+
+In the directory with the downloaded file:
+
+```sh
+mkdir -p ~/.gitz
+mv gitz ~/.gitz/
+chmod 755 ~/.gitz/gitz
+
+# check that it runs: the help page
+~/.gitz/gitz --help
+```
+
+git starts gitz by its name (the filter, the hooks), so it **has to be in PATH**. Run **one**
+of the two blocks: the first is for zsh (`~/.zshrc`), the second for bash (`~/.bashrc`). It is
+safe to run it again: when the lines are already there (the comment
+`# gitz - https://github.com/stopsopa/gitz` is what is looked for), nothing is added:
+
+```sh
+if grep -qF '# gitz - https://github.com/stopsopa/gitz' ~/.zshrc 2> /dev/null; then
+  echo "already in ~/.zshrc, nothing added"
+else
+  cat <<'EEE' >> ~/.zshrc
+
+# gitz - https://github.com/stopsopa/gitz
+export PATH="${HOME}/.gitz:${PATH}"
+export GITZ_SSH_KEY="${HOME}/.ssh/gitz.pub"
+EEE
+  echo "added to ~/.zshrc"
+fi
+```
+
+```sh
+if grep -qF '# gitz - https://github.com/stopsopa/gitz' ~/.bashrc 2> /dev/null; then
+  echo "already in ~/.bashrc, nothing added"
+else
+  cat <<'EEE' >> ~/.bashrc
+
+# gitz - https://github.com/stopsopa/gitz
+export PATH="${HOME}/.gitz:${PATH}"
+export GITZ_SSH_KEY="${HOME}/.ssh/gitz.pub"
+EEE
+  echo "added to ~/.bashrc"
+fi
+```
+
+Open a new terminal, then `gitz --version`.
+
+### The key
+
+`GITZ_SSH_KEY` names the key gitz encrypts with: the path of a **public** key file, or a
+fingerprint (`SHA256:...`). A separate key only for gitz, next to the ones you already have:
+
+```sh
+ssh-keygen -t ed25519 -C "gitz" -f ~/.ssh/gitz      # creates ~/.ssh/gitz and ~/.ssh/gitz.pub
+ssh-add ~/.ssh/gitz                                  # into the agent (again after every reboot,
+                                                     # macOS: ssh-add --apple-use-keychain keeps it)
+ssh-add -l                                           # expect: a line with the fingerprint of that key
+```
+
+**Back up `~/.ssh/gitz` (the private key).** Without it the encrypted files can't be read by
+anybody, with it everybody can read them.
+
+## 2. The first repository
+
+In a git repository, once:
+
+```sh
+gitz init
+```
+
+It creates `gitz.sh` (the list, empty) and ties this clone to gitz, everything inside `.git`
+([what gitz writes](#what-gitz-writes)). Then:
+
+```sh
+gitz add .env secrets/        # a file, a directory (every file below it)
+git commit -m "secrets"       # gitz: committed encrypted: .env, secrets/cert.bin, secrets/token.txt
+git push                      # gitz: pushed encrypted: ...
+```
+
+`gitz add` puts the files on the list and stages them encrypted, together with `gitz.sh`.
+Check both ends:
+
+```sh
+cat .env                                    # plain
+git cat-file blob HEAD:.env                 # what git stores: #ssenc1 lines ..., #slot ..., one token for each line
+git cat-file blob origin/main:.env          # the same on the remote
+```
+
+`gitz add` in a repository where `gitz init` was not run does the init first: one command is
+enough.
+
+A file which was already committed plain is encrypted from now on, but **its old versions stay
+in the history**: `gitz add` warns, change the secrets which are in it.
+
+## 3. Every day
+
+Nothing of gitz:
+
+```sh
+git add . && git commit -m "..." && git push     # listed files are encrypted on the way into git
+git pull                                         # and decrypted on the way out:  gitz: decrypted: .env
+git diff, git log -p                             # show plain text
+```
+
+An edit of one line of a listed text file changes one line of the stored file. Merges work
+on the plain text: conflict markers are around plain lines, the result is stored encrypted.
+
+## 4. Another clone
+
+`.git` is not cloned, so a fresh clone has the list (`gitz.sh`) but no filter: the listed
+files are in the working directory as they are stored, encrypted.
+
+```sh
+git clone git@github.com:you/project.git && cd project
+head -n 1 .env                # #ssenc1 lines ...
+gitz init                     # decrypted: .env, secrets/cert.bin, secrets/token.txt
+```
+
+With the key loaded in the agent of that machine (`GITZ_SSH_KEY`, `ssh-add`). Run once in
+every clone.
+
+## 5. The list: gitz.sh
+
+`gitz.sh` in the root of the repository, committed:
+
+```sh
+#!/bin/bash
+
+GITZ_LIST=(
+    ".env"
+    "secrets/token.txt"
+    # comment between elements
+    "config/with space.json"
+)
+```
+
+- one file in each line, the path relative to the root of the repository
+- **only files, never a directory**: the list says exactly what is encrypted. A file created
+  later next to a listed one is not encrypted until it is added (a commit of such a file
+  prints a warning)
+- gitz **reads** this file, it never executes it: no variables, no commands. (The filter of
+  gitz runs in every git command of every clone; a committed file which is executed there
+  would run any code on the machine of everybody who pulls.)
+- `gitz.sh` itself is never encrypted
+
+```sh
+gitz add <file or directory>...      # on the list, staged encrypted
+gitz remove <file>...                # off the list, staged plain
+```
+
+It can be edited by hand too, with one rule which gitz enforces: **a file which is stored
+encrypted can't leave the list silently.** Delete its line, or rename the file, and `git add`
+of it is refused until you say what you mean: `gitz add <new path>` or `gitz remove <path>`.
+
+## 6. Is it really encrypted: status, verify
+
+```sh
+gitz status
+```
+
+```text
+ok   gitz.sh: 2 file(s) listed
+ok   GITZ_SSH_KEY: /Users/you/.ssh/gitz.pub (SHA256:jxxR...)
+ok   ssh-agent: the key is loaded, a signature was made
+ok   filters: defined in .git/config, "* filter=gitz" in .git/info/attributes
+ok   hooks: pre-commit, pre-push, post-checkout, post-merge
+
+.env
+    working directory        plain
+    staged                   encrypted [SHA256:jxxR...]
+    last commit              encrypted [SHA256:jxxR...]
+    remote (origin/main)     encrypted [SHA256:jxxR...]
+...
+
+fingerprint of the key of GITZ_SSH_KEY, to compare with the list above:
+    ssh-keygen -lf "/Users/you/.ssh/gitz.pub" | cut -d " " -f 2
+```
+
+Exit code 1 when anything is wrong: a `FAIL` line (each says what to run), a stored version
+which is `PLAIN`, or one encrypted for another key.
+
+```sh
+gitz verify                      # the last commit
+gitz verify origin/main..HEAD    # a range of commits
+```
+
+Exit code 1 when a listed file is stored plain in those commits. It needs no key (an encrypted
+file is recognized by its first lines), so it is the check for CI:
+[example/gitz-verify.yml](example/gitz-verify.yml) is a GitHub action ready to copy.
+
+## 7. Another key: rekey
+
+```sh
+ssh-add ~/.ssh/gitz2                         # the new key, next to the current one
+gitz rekey ~/.ssh/gitz2.pub                  # every listed file staged for the new key
+export GITZ_SSH_KEY="${HOME}/.ssh/gitz2.pub" # and in the startup file of the shell
+git commit -m "gitz rekey" && git push
+gitz status                                  # every stored version: the new fingerprint
+```
+
+In this order: after `gitz rekey` git can't read the staged files with the old key any more.
+Every other clone: change `GITZ_SSH_KEY` there, load the new key, `git pull`.
+
+- every file gets a new data key (all its stored lines change). `--rewrap-only` changes only
+  the key lines; whoever had the old key still has the data key
+- **the commits made before the rekey still open with the old key.** After a leak change the
+  secrets in the files too; only rewriting the history removes the old versions
+
+## 8. What stops what
+
+The goal: **a listed file never gets into git plain.**
+
+| What could go wrong | Stopped by |
+|---|---|
+| `GITZ_SSH_KEY` not defined, the key not in the ssh-agent, a broken `gitz.sh`, gitz not installed | the filter (`required`): `git add`, `git commit -a`, checkout and `git pull` fail with the reason. No flag of git skips it |
+| `gitz.sh` edited by hand or changed by a pull | the filter reads the list in every git command |
+| a file stored encrypted leaves the list (line deleted, file renamed) | the filter refuses to store it plain; `pre-commit` stops a commit in which a listed path is missing |
+| a plain version staged around the filter (plumbing, `git -c`) | `pre-commit` and `pre-push` look at what is really stored, in every pushed commit |
+| the key is not in the agent at push time | `pre-push` |
+| `git commit --no-verify`, `git push --no-verify` | the filter still runs; CI (`gitz verify`) |
+| a new file next to listed ones | can't be known: `pre-commit` only warns |
+
+What nothing local can stop: **a clone where `gitz init` was never run** has no filter and no
+hooks. A listed file replaced there with a plain one can be committed and pushed. Then: CI
+fails (`gitz verify`), and the next `git pull` in every clone which has gitz prints
+`A LISTED FILE CAME PLAIN`. Repair: `git add --renormalize -- <path>`, commit, push; and treat
+what was in the file as leaked.
+
+Two more things to know:
+
+- `git push` runs no filter (it sends commits as they are). There `pre-push` is the guard,
+  and before it the filter, which lets no plain listed file into a commit
+- gitz puts **every file of the repository** through its filter (`* filter=gitz`), so no
+  other filter (git-lfs, git-crypt) can be used in the same repository: `gitz init` stops
+  when it finds one
+
+## Reference
+
+### Commands
+
+| Command | |
+|---|---|
+| `gitz init` | once in every clone. Creates `gitz.sh` when there is none (from the template), defines the filter, writes the attributes, installs the hooks. In a clone which came with `gitz.sh`: decrypts the listed files. Safe to run again |
+| `gitz add <file or directory>...` | on the list, staged encrypted (and `gitz.sh`). A directory: every file below it as its own line, ignored files are skipped. All or nothing |
+| `gitz remove <file>...` | off the list, staged plain |
+| `gitz status` | the setup, then every listed file on four levels (working directory, staged, last commit, remote) with the key it is encrypted for. Exit code 1 when something is wrong |
+| `gitz verify [<commit or range>...]` | exit code 1 when a listed file is stored plain. No key needed |
+| `gitz rekey <new key> [--rewrap-only]` | every listed file staged for the new key |
+| `gitz --help`, `--version` | |
+| `gitz --update [<tag> \| --check]` | see [update](#update) |
+
+Called by git, not by you: `gitz filter-process`, `clean`, `smudge`, `textconv`, `merge`, `hook`.
+
+### Environment variables
+
+`gitz --help` shows them in a table: the default, what is defined in this shell, what gitz uses.
+
+| Variable | Default | |
+|---|---|---|
+| `GITZ_SSH_KEY` | | **required.** The path of a public key file or a fingerprint `SHA256:...`. Without it everything fails except `gitz init`, `gitz verify`, `--help`, `--version` |
+| `SSH_AUTH_SOCK` | | the ssh-agent which has that key loaded |
+| `GITZ_TEMPLATE` | `https://raw.githubusercontent.com/stopsopa/gitz/main/gitz.template.sh` | `gitz init`: where the template of `gitz.sh` comes from, an url or a local file |
+| `GITZ_RELEASES` | `https://github.com/stopsopa/gitz/releases` | `gitz --update`: an url or a local directory |
+| `GITZ_CONFIRM` | `true` | `false`: `gitz --update` doesn't ask |
+
+A git client which is not started from your shell (an editor, a GUI) sees these variables only
+when they are in its environment too. Without them it can't commit in a repository which lists
+files: the filter stops it.
+
+### What gitz writes
+
+Only into the repository `gitz init` is run in, nothing global:
+
+| Where | What |
+|---|---|
+| `gitz.sh` | the list. The only file which is committed |
+| `.git/config` | `filter.gitz.*` (`required`), `diff.gitz.textconv`, `merge.gitz.driver` |
+| `.git/info/attributes` | a generated block: `* filter=gitz`, and `diff=gitz merge=gitz` for each listed file |
+| `.git/hooks/` | `pre-commit`, `pre-push`, `post-checkout`, `post-merge`. A hook which was there is kept as `<name>.pre-gitz` and called first |
+| `.git/gitz/` | which paths `gitz remove` allowed to be stored plain |
+
+### Update
+
+```sh
+gitz --update            # to the latest release
+gitz --update v0.1.0     # to the given one (also an older one)
+gitz --update --check    # only say whether there is something newer
+```
+
+All or nothing: the checksum of the download is verified against `SHA256SUMS.txt` of the
+release, the new binary is started and asked for its version before the installed one is
+replaced, and once more after. A local build (`gitz dev`) refuses to update.
+
+### Development
+
+```sh
+/bin/bash compile.sh          # bin/<arch>/gitz  (clones the encryption library to __linked/encrypt)
+/bin/bash tests/test.sh       # cargo test + tests/001 ... 010, each explained in tests/NNN/EXPLANATION.md
+/bin/bash example/auto.sh     # the guide example/SUMMARY.md as one script, 30 checked steps
+```
+
+The tests use two real repositories (a working one and its remote) and a private ssh-agent
+each; nothing of your git config, keys or agent is used. `example/auto.sh` run by hand uses
+the agent of your terminal (it loads two example keys and takes them out again).
+
+Release: add the section `## <new tag>` to [changelog.md](changelog.md), then
+`/bin/bash tag.sh [patch|minor|major]` (or `xx publish`). The pushed tag starts
+`.github/workflows/rust.yml`: tests, binaries for three platforms, the GitHub release with the
+checksum commands ready to copy (`bash/release_notes.sh`, preview:
+`xx "release notes preview" v0.1.0`).
+
+The plan this was built from: [PLAN.md](PLAN.md).

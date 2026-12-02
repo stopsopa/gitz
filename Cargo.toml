@@ -1,0 +1,18 @@
+[package]
+name = "gitz"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+
+[[bin]]
+name = "gitz"
+path = "src/main.rs"
+
+[dependencies]
+# The encryption: the library of https://github.com/stopsopa/encrypt (format ssenc1).
+# Not downloaded by cargo: /bin/bash compile.sh clones that repository to __linked/encrypt first.
+ssenc = { path = "__linked/encrypt/rust" }
+
+[profile.release]
+opt-level = 3
+strip = true

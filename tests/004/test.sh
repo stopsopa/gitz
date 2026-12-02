@@ -1,0 +1,213 @@
+#
+# Test 004: guards on the level of the filter: a misconfigured gitz stops git, a listed file never goes plain.
+#
+# usage (pwd doesn't matter, after /bin/bash compile.sh):
+#
+#   /bin/bash tests/004/test.sh
+#
+# Ephemeral files (listed in tests/004/.gitignore): tmp/
+#
+
+_SHELL="$(ps -p $$ -o comm=)"; # bash || sh || zsh
+_SHELL="$(basename ${_SHELL//-/})"
+case ${_SHELL} in
+  zsh)
+    _DIR="$( cd "$( dirname "${(%):-%x}" )" && pwd -P )"
+    ;;
+  sh)
+    _DIR="$( cd "$( dirname "${0}" )" && pwd -P )"
+    ;;
+  *)
+    _DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd -P )"
+    ;;
+esac
+
+source "${_DIR}/../_lib.sh"
+
+key_load 1
+new_remote
+new_repo a
+
+(
+  cd "${WORK}/a"
+  printf 'A=1\n' > .env
+  mkdir -p secrets
+  printf 'token\n' > secrets/token.txt
+  gitz init > /dev/null
+  gitz add .env secrets/token.txt > /dev/null
+  git commit -q -m "secrets" 2> /dev/null
+  git push -q -u origin main 2> /dev/null
+) || fail "setup of repository a failed"
+
+STAGED_ENV="$(git -C "${WORK}/a" rev-parse :.env)"
+
+# ---------- the key is not in the agent ----------
+
+key_unload 1
+
+COMMAND='cd "${WORK}/a" && printf "A=1\nB=2\n" > .env && git add .env 2>&1 | has "has to be loaded in the ssh-agent" "ssh-add \"${WORK}/keys/key1\"" "fatal: .env: clean filter '"'"'gitz'"'"' failed"; [[ "$(git rev-parse :.env)" == "${STAGED_ENV}" ]] && echo "staged version not changed"'
+EXPECTED_STDOUT="has to be loaded in the ssh-agent
+ssh-add \"${WORK}/keys/key1\"
+fatal: .env: clean filter 'gitz' failed
+staged version not changed"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "key not in the agent: git add of a listed file fails, nothing is staged"
+
+COMMAND='cd "${WORK}/a" && git commit -q -am "x" 2>&1 | has "has to be loaded in the ssh-agent" "clean filter '"'"'gitz'"'"' failed"; git log --format=%s -1'
+EXPECTED_STDOUT="has to be loaded in the ssh-agent
+clean filter 'gitz' failed
+secrets"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "key not in the agent: git commit -a fails, no commit is made"
+
+# also a file which is not listed: the repository lists files, so gitz has to work
+COMMAND='cd "${WORK}/a" && echo "more" >> README.md && git add README.md 2>&1 | has "has to be loaded in the ssh-agent" "fatal: README.md: clean filter '"'"'gitz'"'"' failed"'
+EXPECTED_STDOUT="has to be loaded in the ssh-agent
+fatal: README.md: clean filter 'gitz' failed"
+EXPECTED_STDERR=""
+EXPECTED_CODE="128"
+test "key not in the agent: git add of any file fails in a repository which lists files"
+
+COMMAND='cd "${WORK}/a" && rm .env && git checkout .env 2>&1 | has "has to be loaded in the ssh-agent" "smudge filter"; ls .env 2>&1 | has "No such file"'
+EXPECTED_STDOUT="has to be loaded in the ssh-agent
+smudge filter
+No such file"
+EXPECTED_STDERR=""
+EXPECTED_CODE="1"
+test "key not in the agent: git checkout of a listed file fails, no encrypted file is written instead"
+
+# ---------- GITZ_SSH_KEY is not defined ----------
+
+key_load 1
+
+COMMAND='cd "${WORK}/a" && GITZ_SSH_KEY= git add README.md 2>&1 | has "env var GITZ_SSH_KEY is not defined" "fatal: README.md: clean filter '"'"'gitz'"'"' failed"'
+EXPECTED_STDOUT="env var GITZ_SSH_KEY is not defined
+fatal: README.md: clean filter 'gitz' failed"
+EXPECTED_STDERR=""
+EXPECTED_CODE="128"
+test "GITZ_SSH_KEY not defined: git add fails"
+
+# everything in order again: the same commands work
+COMMAND='cd "${WORK}/a" && git checkout .env 2>&1 && cat .env && git add README.md && git commit -q -m "readme" 2>&1 && git status --short && echo "clean"'
+EXPECTED_STDOUT="Updated 1 path from the index
+A=1
+clean"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "with the key back everything works"
+
+# ---------- a broken gitz.sh ----------
+
+cp "${WORK}/a/gitz.sh" "${WORK}/gitz.sh.good"
+
+COMMAND='cd "${WORK}/a" && sed -i.bak "s|\"\.env\"|\"\${HOME}/.env\"|" gitz.sh && rm gitz.sh.bak && echo "x" >> README.md && git add README.md 2>&1 | has "gitz.sh: line" "variables and commands (>\$<) are not supported" "clean filter '"'"'gitz'"'"' failed"'
+EXPECTED_STDOUT="gitz.sh: line
+variables and commands (>\$<) are not supported
+clean filter 'gitz' failed"
+EXPECTED_STDERR=""
+EXPECTED_CODE="128"
+test "broken gitz.sh (a variable in the list): git add fails with the line and the reason"
+
+COMMAND='cd "${WORK}/a" && printf "GITZ_LIST=(\n    \"secrets\"\n)\n" > gitz.sh && git add README.md 2>&1 | has ">secrets< is a directory: only files can be listed"'
+EXPECTED_STDOUT=">secrets< is a directory: only files can be listed"
+EXPECTED_STDERR=""
+EXPECTED_CODE="128"
+test "a directory on the list: git add fails"
+
+# gitz.sh itself can always be staged: that is how it is repaired
+COMMAND='cd "${WORK}/a" && cp "${WORK}/gitz.sh.good" gitz.sh && git add gitz.sh README.md && git commit -q -m "readme 2" 2>&1 && git status --short && echo "clean"'
+EXPECTED_STDOUT="clean"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "gitz.sh repaired: everything works again"
+
+# ---------- a file which is stored encrypted leaves the list ----------
+
+COMMAND='cd "${WORK}/a" && grep -v "secrets/token.txt" gitz.sh > gitz.sh.new && mv gitz.sh.new gitz.sh && printf "token changed\n" > secrets/token.txt && git add secrets/token.txt 2>&1 | has ">secrets/token.txt< is stored encrypted, but it is not on the list of gitz.sh: refusing to store it plain" "gitz add \"secrets/token.txt\"" "gitz remove \"secrets/token.txt\""; kind a :secrets/token.txt'
+EXPECTED_STDOUT=">secrets/token.txt< is stored encrypted, but it is not on the list of gitz.sh: refusing to store it plain
+gitz add \"secrets/token.txt\"
+gitz remove \"secrets/token.txt\"
+lines"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "line deleted from gitz.sh by hand: the filter refuses to store the file plain"
+
+COMMAND='cd "${WORK}/a" && git commit -q -am "x" 2>&1 | has "refusing to store it plain"; git log --format=%s -1; kind a HEAD:secrets/token.txt'
+EXPECTED_STDOUT="refusing to store it plain
+readme 2
+lines"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "the same for git commit -a: no commit"
+
+# the way which is allowed: gitz remove
+COMMAND='cd "${WORK}/a" && cp "${WORK}/gitz.sh.good" gitz.sh && gitz remove secrets/token.txt && kind a :secrets/token.txt && git commit -q -m "token plain" 2>&1; kind a HEAD:secrets/token.txt; stored a HEAD:secrets/token.txt; grep -c token.txt gitz.sh'
+EXPECTED_STDOUT="removed from the list, staged PLAIN: secrets/token.txt
+gitz.sh is staged too. The next commit stores these files plain (the older commits keep the encrypted versions).
+plain
+plain
+token changed
+0"
+EXPECTED_STDERR=""
+EXPECTED_CODE="1"
+test "gitz remove: the file is taken off the list and stored plain"
+
+# and back: the history keeps the plain version, add says so
+COMMAND='cd "${WORK}/a" && gitz add secrets/token.txt | has "added, staged encrypted: secrets/token.txt" "warning: already committed PLAIN before, and it stays in the history of git: secrets/token.txt"; kind a :secrets/token.txt; git commit -q -m "token encrypted again" 2>&1'
+EXPECTED_STDOUT="added, staged encrypted: secrets/token.txt
+warning: already committed PLAIN before, and it stays in the history of git: secrets/token.txt
+lines
+gitz: committed encrypted: secrets/token.txt"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "gitz add of a file which is in the history plain: encrypted from now on, with a warning"
+
+# ---------- a listed file is renamed ----------
+
+COMMAND='cd "${WORK}/a" && git mv secrets/token.txt secrets/renamed.txt && echo "more" >> secrets/renamed.txt && git add secrets/renamed.txt 2>&1 | has ">secrets/renamed.txt< is stored encrypted, but it is not on the list of gitz.sh: refusing to store it plain"; kind a :secrets/renamed.txt'
+EXPECTED_STDOUT=">secrets/renamed.txt< is stored encrypted, but it is not on the list of gitz.sh: refusing to store it plain
+lines"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "renamed file: the filter refuses to store the new path plain"
+
+COMMAND='cd "${WORK}/a" && git commit -m "rename" 2>&1 | has ">secrets/token.txt< is on the list of gitz.sh but it is not in the commit" "the commit is stopped"'
+EXPECTED_STDOUT=">secrets/token.txt< is on the list of gitz.sh but it is not in the commit
+the commit is stopped"
+EXPECTED_STDERR=""
+EXPECTED_CODE="1"
+test "renamed file: the commit is stopped, the old path is listed but gone"
+
+COMMAND='cd "${WORK}/a" && gitz add secrets/renamed.txt > /dev/null && gitz remove secrets/token.txt && git commit -q -m "rename" 2>&1 && kind a HEAD:secrets/renamed.txt && cat secrets/renamed.txt && git status --short && echo "clean"'
+EXPECTED_STDOUT="removed from the list (the file doesn't exist): secrets/token.txt
+gitz.sh is staged too. The next commit stores these files plain (the older commits keep the encrypted versions).
+gitz: committed encrypted: secrets/renamed.txt
+lines
+token changed
+more
+clean"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "the rename done right: gitz add the new path, gitz remove the old one"
+
+COMMAND='cd "${WORK}/a" && git push -q 2>&1; kind remote.git main:secrets/renamed.txt; kind remote.git main:.env; gitz verify "origin/main~3..origin/main"'
+EXPECTED_STDOUT="gitz: pushed encrypted: .env, secrets/renamed.txt, secrets/token.txt
+lines
+lines
+gitz verify: ok, 3 commit(s) checked, no listed file is stored plain (5 encrypted file version(s))"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "after all of it the remote stores the listed files encrypted"
+
+# ---------- nothing listed: gitz stays out of the way ----------
+
+new_repo c
+
+COMMAND='cd "${WORK}/c" && gitz init > /dev/null && key_unload 1 && echo "x" > file.txt && GITZ_SSH_KEY= git add file.txt gitz.sh && GITZ_SSH_KEY= git commit -q -m "no secrets" 2>&1 && kind c HEAD:file.txt && git status --short && echo "clean"'
+EXPECTED_STDOUT="plain
+clean"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "an empty list: git works without any key"

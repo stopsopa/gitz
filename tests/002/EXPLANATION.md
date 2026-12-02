@@ -1,0 +1,24 @@
+# Test 002: the main path, one repository and its remote
+
+Two real git repositories in `tmp/`: `a` (a working directory) and `remote.git` (bare, the
+remote `origin` of `a`). The key `key1` is loaded in the private ssh-agent of the test.
+
+What is done: `gitz init`, `gitz add` (a file, a whole directory, a path with spaces),
+`git commit`, `git push`. Then **both sides are inspected**:
+
+- local working directory: every file plain, the binary file byte for byte as before
+- what git stores (staged, `HEAD`, and `main` of the remote): listed text files start with
+  `#ssenc1 lines`, the binary one with `#ssenc1 blob`, everything else (also `gitz.sh`) is
+  plain; no plain line of `.env` exists on the remote; the key line names `key1`
+
+Also checked:
+
+- the list holds one line for each file (a directory is expanded), ignored files are skipped
+- `gitz add` refuses an ignored file, a missing one, one outside of the repository, `gitz.sh`
+- `gitz init` twice changes nothing
+- **an edit of one line changes exactly one line of the stored file**, the other lines stay
+  byte for byte the same; `git diff` shows plain text
+- files which were only touched are not modified for git (encrypting the same content gives
+  the same stored file)
+- `gitz status` reports everything fine, and the `ssh-keygen ... | cut ...` line it prints at
+  the end really prints the fingerprint shown next to the files

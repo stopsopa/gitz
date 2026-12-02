@@ -1,0 +1,9 @@
+# Rust build artifacts
+/target/
+/bin/
+
+# compile.sh: its clone of https://github.com/stopsopa/encrypt (the encryption library)
+/__linked/encrypt/
+
+# example/auto.sh, example/SUMMARY.md: everything they create
+/example/tmp/
