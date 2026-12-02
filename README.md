@@ -1,5 +1,27 @@
 # gitz
 
+## Why this project exists
+
+I wanted a few files of a repository (`.env`, tokens) to be encrypted on the remote and
+plain on my disk. The established way is [git-crypt](https://github.com/AGWA/git-crypt) with
+GPG, and I gave it an honest try. It is solid, well-proven software. It was just more than I
+wanted to carry for this one job:
+
+- **a second key system next to the one I already use.** GPG brings its own agent, a program
+  to ask for the passphrase, a keyring, a trust database and revocation certificates, each
+  with something to configure and to back up. I already have ssh keys and an ssh-agent
+  running in every terminal
+- **no command to change the key.** Replacing a key which may have leaked is a procedure done
+  by hand
+- **a whole file is encrypted at once.** One edited line changes the entire stored file, and a
+  merge conflict is a conflict of the whole file
+
+So gitz does the same job with what is already there: the key is an ssh key in the
+ssh-agent, the setup is one command in a clone (`gitz init`), changing the key is one command
+(`gitz rekey`), and text files are encrypted line by line, so diffs and merges keep working.
+
+## What it does
+
 Selected files of a git repository (`.env`, tokens, certificates) stay **plain in the working
 directory** and are stored **encrypted in git**: in `.git` and on the remote. The key comes
 from the ssh-agent which is already running in your terminal.
