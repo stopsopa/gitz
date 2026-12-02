@@ -20,6 +20,11 @@ So gitz does the same job with what is already there: the key is an ssh key in t
 ssh-agent, the setup is one command in a clone (`gitz init`), changing the key is one command
 (`gitz rekey`), and text files are encrypted line by line, so diffs and merges keep working.
 
+The encryption itself is not written here. It comes from my other project,
+[stopsopa/encrypt](https://github.com/stopsopa/encrypt): a small library and command line
+tool (`ssenc`) for exactly this kind of encryption, line by line with a key from the
+ssh-agent. gitz compiles that library in and adds the git side around it.
+
 ## What it does
 
 Selected files of a git repository (`.env`, tokens, certificates) stay **plain in the working
