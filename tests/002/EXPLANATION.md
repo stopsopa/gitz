@@ -22,3 +22,8 @@ Also checked:
   the same stored file)
 - `gitz status` reports everything fine, and the `ssh-keygen ... | cut ...` line it prints at
   the end really prints the fingerprint shown next to the files
+- `gitz status` shows **how the clone is connected with git, as it is on the disk**: which
+  `gitz` git starts, every setting in `.git/config` with its value, the lines of
+  `.git/info/attributes`, the hooks, and what `git check-attr` answers for every listed file.
+  A setting changed by hand and a removed one are named with the expected value; `gitz init`
+  repairs them

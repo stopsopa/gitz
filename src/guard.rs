@@ -190,6 +190,12 @@ fn pre_commit(repo: &Repo) -> Result<i32, String> {
     if let Some(e) = key_problem() {
         bad.push(format!("the key of gitz doesn't work: {e}"));
     }
+    // the hook is still here, but what makes git call the filter is gone: git add stores plain
+    if !repo.has_filter_for_all() || !repo.missing_settings().is_empty() {
+        bad.push(
+            "the filter of gitz is not set up in this clone any more (.git/info/attributes or .git/config was changed): files are staged without encryption\n      set it up again:        gitz init\n      then stage again:       git add --renormalize -- \"<path>\"".to_string(),
+        );
+    }
     if !bad.is_empty() {
         for line in &bad {
             eprintln!("{}", red(&format!("gitz pre-commit: {line}")));

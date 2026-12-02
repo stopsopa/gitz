@@ -206,6 +206,34 @@ EXPECTED_STDERR=""
 EXPECTED_CODE="0"
 test "status: everything ok, the remote version encrypted for key1, the command to compare the fingerprint"
 
+# status shows what connects this clone with git as it is on the disk, nothing summarized
+COMMAND='cd "${WORK}/a" && gitz status | has "how this clone is connected with git" "$(dirname "${BIN}")/gitz" "filter.gitz.process  = gitz filter-process" "filter.gitz.required = true" "merge.gitz.driver    = gitz merge %O %A %B %L %P" "${WORK}/a/.git/info/attributes" "      * filter=gitz" "      /.env diff=gitz merge=gitz" "${WORK}/a/.git/hooks" "pre-push       gitz hook pre-push" "      .env                        filter=gitz diff=gitz merge=gitz" "outside of this repository (global and system git config): nothing of gitz" "NOT SET" "NOT ENCRYPTED"'
+EXPECTED_STDOUT="how this clone is connected with git
+$(dirname "${BIN}")/gitz
+filter.gitz.process  = gitz filter-process
+filter.gitz.required = true
+merge.gitz.driver    = gitz merge %O %A %B %L %P
+${WORK}/a/.git/info/attributes
+      * filter=gitz
+      /.env diff=gitz merge=gitz
+${WORK}/a/.git/hooks
+pre-push       gitz hook pre-push
+      .env                        filter=gitz diff=gitz merge=gitz
+outside of this repository (global and system git config): nothing of gitz"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "status: the settings in .git/config, the attributes file, the hooks, and what git answers for every listed file"
+
+# one setting changed by hand, one removed: status shows exactly which
+COMMAND='cd "${WORK}/a" && git config --local filter.gitz.required false && git config --local --unset diff.gitz.textconv && gitz status | has "filter.gitz.required = false   EXPECTED: true  ->  gitz init" "diff.gitz.textconv     NOT SET, expected: gitz textconv  ->  gitz init" "FAIL filters: not set up in this clone"; gitz init > /dev/null && gitz status > /dev/null && echo "repaired by gitz init"'
+EXPECTED_STDOUT="filter.gitz.required = false   EXPECTED: true  ->  gitz init
+diff.gitz.textconv     NOT SET, expected: gitz textconv  ->  gitz init
+FAIL filters: not set up in this clone
+repaired by gitz init"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "status: a setting changed and a setting removed in .git/config are named; gitz init repairs them"
+
 # the command which status printed gives the fingerprint status showed
 COMMAND='cd "${WORK}/a" && eval "$(gitz status | tail -n 1)"'
 EXPECTED_STDOUT="${FP1}"

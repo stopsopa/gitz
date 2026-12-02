@@ -21,3 +21,7 @@ filter nor hooks. This test walks through those holes and checks who catches wha
    - `gitz verify` without any key and without an agent (what a CI job runs) exits with 1
    - the next `git pull` in a clone which has gitz prints `A LISTED FILE CAME PLAIN`
    - `git add --renormalize`, commit, push from there puts it back encrypted
+7. **`.git/info/attributes` is deleted**: git doesn't call the filter any more, `git add`
+   stages a listed file plain. `pre-commit` stops the commit and says that the filter is not
+   set up (`gitz init`); `gitz status` shows the same. `gitz init` writes the file again,
+   `git add --renormalize` stages the file encrypted.

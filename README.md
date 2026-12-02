@@ -231,6 +231,31 @@ ok   ssh-agent: the key is loaded, a signature was made
 ok   filters: defined in .git/config, "* filter=gitz" in .git/info/attributes
 ok   hooks: pre-commit, pre-push, post-checkout, post-merge
 
+how this clone is connected with git (written by "gitz init", all of it inside this repository):
+
+  the gitz which git starts (the first one in PATH)
+      /Users/you/.gitz/gitz
+
+  /Users/you/project/.git/config
+      filter.gitz.process  = gitz filter-process              git sends every file through it: git add (clean), checkout / pull (smudge)
+      filter.gitz.required = true                             git fails when gitz fails, it never continues without it
+      diff.gitz.textconv   = gitz textconv                    git diff / git log -p of a listed file show plain text
+      merge.gitz.driver    = gitz merge %O %A %B %L %P        merges of a listed file work on plain text
+      ...
+
+  /Users/you/project/.git/info/attributes   (which files git gives to which filter / diff / merge)
+      * filter=gitz
+      /.env diff=gitz merge=gitz
+
+  /Users/you/project/.git/hooks   (the hooks git runs)
+      pre-commit     gitz hook pre-commit     stops a commit with a listed file stored plain
+      ...
+
+  what git answers for the listed files (git check-attr filter diff merge)
+      .env   filter=gitz diff=gitz merge=gitz
+
+  outside of this repository (global and system git config): nothing of gitz
+
 .env
     working directory        plain
     staged                   encrypted [SHA256:jxxR...]
@@ -242,8 +267,23 @@ fingerprint of the key of GITZ_SSH_KEY, to compare with the list above:
     ssh-keygen -lf "/Users/you/.ssh/gitz.pub" | cut -d " " -f 2
 ```
 
-Exit code 1 when anything is wrong: a `FAIL` line (each says what to run), a stored version
-which is `PLAIN`, or one encrypted for another key.
+The middle part ("how this clone is connected with git") is everything which ties this clone
+to gitz:
+
+- **all of it is written by `gitz init`**, which you run once in every clone, right after
+  `git clone`. Nothing of it comes with the clone (`.git` is never cloned), and before
+  `gitz init` none of it exists: the listed files are then in the working directory as they
+  are stored, encrypted
+- **`gitz.sh` is the source of truth** for which files are encrypted: it is committed, so
+  every clone has the same list. Everything shown here is local wiring derived from it. The
+  lines of `.git/info/attributes` are generated (never edit them), and the filter reads
+  `gitz.sh` itself in every git command, so an edit of the list works at once
+- nothing is summarized: it is read from the disk and from git at that moment. A setting
+  which is missing or has another value is named with the value it should have, and
+  `gitz init` writes it again
+
+Exit code 1 when anything is wrong: a `FAIL` line (each says what to run), a setting which is
+not as `gitz init` writes it, a stored version which is `PLAIN`, or one encrypted for another key.
 
 ```sh
 gitz verify                      # the last commit
@@ -281,6 +321,7 @@ The goal: **a listed file never gets into git plain.**
 | `GITZ_SSH_KEY` not defined, the key not in the ssh-agent, a broken `gitz.sh`, gitz not installed | the filter (`required`): `git add`, `git commit -a`, checkout and `git pull` fail with the reason. No flag of git skips it |
 | `gitz.sh` edited by hand or changed by a pull | the filter reads the list in every git command |
 | a file stored encrypted leaves the list (line deleted, file renamed) | the filter refuses to store it plain; `pre-commit` stops a commit in which a listed path is missing |
+| `.git/info/attributes` or the filter in `.git/config` deleted | git stops calling the filter: `pre-commit` stops every commit and says `gitz init`; `gitz status` fails. The next checkout or pull writes the attributes again |
 | a plain version staged around the filter (plumbing, `git -c`) | `pre-commit` and `pre-push` look at what is really stored, in every pushed commit |
 | the key is not in the agent at push time | `pre-push` |
 | `git commit --no-verify`, `git push --no-verify` | the filter still runs; CI (`gitz verify`) |
@@ -335,7 +376,15 @@ files: the filter stops it.
 
 ### What gitz writes
 
-Only into the repository `gitz init` is run in, nothing global:
+How gitz is connected with git: git has three places where it can be told to call another
+program, and `gitz init` uses all three, only in the repository it is run in (nothing global).
+`gitz status` prints them as they are.
+
+1. **attributes** say for which files: `* filter=gitz` (every file), `diff=gitz merge=gitz`
+   (each listed file)
+2. **config** says what `gitz` in those attributes means: the command git starts for the
+   filter (`git add`, checkout, pull), for a diff, for a merge
+3. **hooks** are scripts git runs before a commit and a push, and after a checkout and a pull
 
 | Where | What |
 |---|---|

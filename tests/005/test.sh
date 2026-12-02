@@ -151,6 +151,31 @@ EXPECTED_STDERR=""
 EXPECTED_CODE="0"
 test "repair: git add --renormalize, commit, push: encrypted on the remote again"
 
+# ---------- .git/info/attributes deleted: git doesn't call the filter any more ----------
+
+COMMAND='cd "${WORK}/a" && rm .git/info/attributes && printf "A=1\nB=3\n" > .env && git add .env && kind a :.env && git commit -m "no filter" 2>&1 | has ">.env< is on the list of gitz.sh but it is stored PLAIN" "the filter of gitz is not set up in this clone any more" "gitz init" "the commit is stopped"; gitz status | has "FAIL filters: not set up in this clone" "no block of gitz: git doesn'"'"'t call the filter  ->  gitz init" "filter=unspecified diff=unspecified merge=unspecified   NOT ENCRYPTED by git add  ->  gitz init"'
+EXPECTED_STDOUT="plain
+>.env< is on the list of gitz.sh but it is stored PLAIN
+the filter of gitz is not set up in this clone any more
+gitz init
+the commit is stopped
+FAIL filters: not set up in this clone
+no block of gitz: git doesn't call the filter  ->  gitz init
+filter=unspecified diff=unspecified merge=unspecified   NOT ENCRYPTED by git add  ->  gitz init"
+EXPECTED_STDERR=""
+EXPECTED_CODE="1"
+test ".git/info/attributes deleted: git add stages plain, pre-commit stops the commit and says gitz init"
+
+COMMAND='cd "${WORK}/a" && gitz init | has ".git/info/attributes updated" && git add --renormalize -- .env && kind a :.env && git commit -q -m "edit 3" 2>&1 && git push -q 2>&1; kind remote.git main:.env'
+EXPECTED_STDOUT=".git/info/attributes updated
+lines
+gitz: committed encrypted: .env
+gitz: pushed encrypted: .env, secrets/token.txt
+lines"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "gitz init puts it back, git add --renormalize stages the file encrypted again"
+
 COMMAND='cd "${WORK}/a" && gitz verify nonsense 2>&1; gitz verify --all 2>&1'
 EXPECTED_STDOUT="gitz error: >nonsense< is not a commit
 gitz error: usage: gitz verify [<commit or range>...]   (got >--all<)"

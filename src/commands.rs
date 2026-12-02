@@ -9,7 +9,7 @@ use std::path::{Component, Path, PathBuf};
 use crate::config::{self, CONFIG, ENV_TEMPLATE, TEMPLATE_URL};
 use crate::crypto::{self, KeyRef, ENV_KEY};
 use crate::guard::Checker;
-use crate::repo::Repo;
+use crate::repo::{Repo, SETTINGS};
 use crate::util::{env, fetch, green_out, join, red_out, run, write_atomic, yellow_out};
 
 // ------------------------------------------------------------------------- init
@@ -445,6 +445,153 @@ fn stored_state(keys: Option<&Vec<String>>, present: bool, mine: Option<&str>) -
     }
 }
 
+// the "gitz" which git will start: the first one in PATH
+fn gitz_of_path() -> Option<PathBuf> {
+    std::env::var_os("PATH").and_then(|paths| {
+        std::env::split_paths(&paths)
+            .map(|dir| dir.join("gitz"))
+            .find(|file| file.is_file())
+    })
+}
+
+// what each setting of .git/config is for
+fn purpose(key: &str) -> &'static str {
+    match key {
+        "filter.gitz.process" => "git sends every file through it: git add (clean), checkout / pull (smudge)",
+        "filter.gitz.clean" => "the same for one file, used only without the process above",
+        "filter.gitz.smudge" => "the same for one file, used only without the process above",
+        "filter.gitz.required" => "git fails when gitz fails, it never continues without it",
+        "diff.gitz.textconv" => "git diff / git log -p of a listed file show plain text",
+        "merge.gitz.name" => "the name of the merge driver",
+        "merge.gitz.driver" => "merges of a listed file work on plain text",
+        _ => "",
+    }
+}
+
+/**
+ * The part of "gitz status" which shows, as it really is on the disk, everything which
+ * connects this clone with gitz. Nothing is summarized: the values git has, the lines of the
+ * attributes file, the hooks, and what git itself answers for every listed file.
+ * Returns false when something of it is wrong.
+ */
+fn connection(repo: &Repo, list: &[String]) -> bool {
+    let mut fine = true;
+    let wrong = |text: &str| red_out(text);
+
+    println!();
+    println!("how this clone is connected with git (written by \"gitz init\", all of it inside this repository):");
+    println!("  \"gitz init\" is run once in every clone, right after git clone: nothing of this comes with a clone.");
+    println!("  Which files are encrypted is decided only by {CONFIG} (committed, the source of truth): what is below is derived from it.");
+
+    println!();
+    match gitz_of_path() {
+        Some(file) => println!("  the gitz which git starts (the first one in PATH)\n      {}", file.display()),
+        None => println!("  the gitz which git starts (the first one in PATH)\n      {}", wrong("NOT FOUND in PATH")),
+    }
+
+    println!();
+    println!("  {}", repo.git_path("config").map(|p| p.display().to_string()).unwrap_or_else(|_| ".git/config".to_string()));
+    let width = SETTINGS.iter().map(|(key, _)| key.len()).max().unwrap_or(0);
+    let values = SETTINGS.iter().map(|(_, value)| value.len()).max().unwrap_or(0);
+    for (key, expected) in SETTINGS {
+        match repo.setting(key) {
+            Some(value) if value == expected => println!("      {key:<width$} = {value:<values$}   {}", purpose(key)),
+            Some(value) => {
+                fine = false;
+                println!("      {key:<width$} = {value}   {}", wrong(&format!("EXPECTED: {expected}  ->  gitz init")));
+            }
+            None => {
+                fine = false;
+                println!("      {key:<width$}   {}", wrong(&format!("NOT SET, expected: {expected}  ->  gitz init")));
+            }
+        }
+    }
+
+    println!();
+    let (file, block) = repo.attributes_block();
+    println!("  {}   (which files git gives to which filter / diff / merge)", file.display());
+    match block {
+        Some(lines) => {
+            for line in &lines {
+                println!("      {line}");
+            }
+            if !lines.iter().any(|l| l == "* filter=gitz") {
+                fine = false;
+                println!("      {}", wrong("the line \"* filter=gitz\" is missing: git doesn't call the filter  ->  gitz init"));
+            }
+        }
+        None => {
+            fine = false;
+            println!("      {}", wrong("no block of gitz: git doesn't call the filter  ->  gitz init"));
+        }
+    }
+
+    println!();
+    let (dir, hooks) = repo.hooks_state();
+    println!("  {}   (the hooks git runs)", dir.display());
+    for (name, state, chained) in hooks {
+        let about = match name.as_str() {
+            "pre-commit" => "stops a commit with a listed file stored plain",
+            "pre-push" => "stops a push with a listed file stored plain in any pushed commit",
+            _ => "after a checkout / pull: refreshes the attributes, says what was decrypted",
+        };
+        let before = if chained { format!("   (first: {name}.pre-gitz, the hook which was here before)") } else { String::new() };
+        if state == "gitz" {
+            println!("      {name:<14} gitz hook {name:<14} {about}{before}");
+        } else {
+            fine = false;
+            println!("      {name:<14} {}", wrong(&format!("{}  ->  gitz init", state.to_uppercase())));
+        }
+    }
+
+    let allowed = repo.allowed_plain();
+    if !allowed.is_empty() {
+        let mut paths: Vec<String> = allowed.into_iter().collect();
+        paths.sort();
+        println!();
+        println!("  .git/gitz/allow-plain   (taken off the list with \"gitz remove\": may be stored plain)");
+        for path in paths {
+            println!("      {path}");
+        }
+    }
+
+    if !list.is_empty() {
+        println!();
+        println!("  what git answers for the listed files (git check-attr filter diff merge)");
+        match repo.attributes_of(list) {
+            Ok(map) => {
+                let width = list.iter().map(|p| p.len()).max().unwrap_or(0);
+                for path in list {
+                    let [filter, diff, merge] = map.get(path).cloned().unwrap_or_else(|| std::array::from_fn(|_| "unspecified".to_string()));
+                    let text = format!("filter={filter} diff={diff} merge={merge}");
+                    if filter == "gitz" {
+                        println!("      {path:<width$}   {text}");
+                    } else {
+                        fine = false;
+                        println!("      {path:<width$}   {text}   {}", wrong("NOT ENCRYPTED by git add  ->  gitz init"));
+                    }
+                }
+            }
+            Err(e) => {
+                fine = false;
+                println!("      {}", wrong(&e));
+            }
+        }
+    }
+
+    println!();
+    let outside = repo.outside_settings();
+    if outside.is_empty() {
+        println!("  outside of this repository (global and system git config): nothing of gitz");
+    } else {
+        println!("  outside of this repository (global and system git config):");
+        for line in outside {
+            println!("      {line}");
+        }
+    }
+    fine
+}
+
 pub fn status(args: &[String]) -> Result<i32, String> {
     if !args.is_empty() {
         return Err("usage: gitz status   (no arguments)".to_string());
@@ -505,6 +652,8 @@ pub fn status(args: &[String]) -> Result<i32, String> {
         Ok(()) => {}
         Err(_) => fine = line(false, "command gitz is not in PATH: git can't start the filters and the hooks".to_string()) && fine,
     }
+
+    fine = connection(&repo, &list) && fine;
 
     if list.is_empty() {
         return Ok(if fine { 0 } else { 1 });

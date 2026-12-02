@@ -159,6 +159,22 @@ impl Repo {
 
     // ---------------------------------------------------------------- .git/config
 
+    // value of one setting in .git/config of this repository
+    pub fn setting(&self, key: &str) -> Option<String> {
+        self.git(&["config", "--local", "--get", key]).ok()
+    }
+
+    // "key value" of everything in the global and system git config which mentions gitz
+    pub fn outside_settings(&self) -> Vec<String> {
+        let mut found = Vec::new();
+        for scope in ["--global", "--system"] {
+            if let Ok(lines) = self.git(&["config", scope, "--get-regexp", "gitz"]) {
+                found.extend(lines.lines().filter(|l| !l.is_empty()).map(|l| format!("{} {l}", &scope[2..])));
+            }
+        }
+        found
+    }
+
     pub fn missing_settings(&self) -> Vec<String> {
         SETTINGS
             .iter()
@@ -175,6 +191,52 @@ impl Repo {
     }
 
     // ---------------------------------------------------------------- .git/info/attributes
+
+    // the attributes file of this clone, and the lines of the block of gitz in it (None: no block)
+    pub fn attributes_block(&self) -> (PathBuf, Option<Vec<String>>) {
+        let file = self.git_path("info/attributes").unwrap_or_else(|_| self.root.join(".git/info/attributes"));
+        let text = fs::read_to_string(&file).unwrap_or_default();
+        let mut block: Option<Vec<String>> = None;
+        let mut inside = false;
+        for line in text.lines() {
+            if line == BLOCK_START {
+                inside = true;
+                block.get_or_insert_with(Vec::new);
+            } else if line == BLOCK_END {
+                inside = false;
+            } else if inside {
+                block.get_or_insert_with(Vec::new).push(line.to_string());
+            }
+        }
+        (file, block)
+    }
+
+    /**
+     * What git itself says it will do with the files (git check-attr): path -> the values of
+     * filter, diff, merge. This is the final word: every attributes file of the repository is
+     * taken into account, not only the one gitz writes.
+     */
+    pub fn attributes_of(&self, paths: &[String]) -> Result<HashMap<String, [String; 3]>, String> {
+        let mut stdin = Vec::new();
+        for path in paths {
+            stdin.extend_from_slice(path.as_bytes());
+            stdin.push(0);
+        }
+        let out = self.git_stdin(&["check-attr", "--stdin", "-z", "filter", "diff", "merge"], &stdin)?;
+        let mut map: HashMap<String, [String; 3]> = HashMap::new();
+        for triple in split_nul(&out).chunks(3) {
+            if let [path, attribute, value] = triple {
+                let entry = map.entry(path.clone()).or_insert_with(|| std::array::from_fn(|_| "unspecified".to_string()));
+                match attribute.as_str() {
+                    "filter" => entry[0] = value.clone(),
+                    "diff" => entry[1] = value.clone(),
+                    "merge" => entry[2] = value.clone(),
+                    _ => {}
+                }
+            }
+        }
+        Ok(map)
+    }
 
     // Ok(true): the file has the block and it starts with "* filter=gitz"
     pub fn has_filter_for_all(&self) -> bool {
@@ -278,6 +340,27 @@ impl Repo {
 
     fn hooks_dir(&self) -> Result<PathBuf, String> {
         self.git_path("hooks")
+    }
+
+    /**
+     * The directory git takes hooks from, and for each hook of gitz: what is there
+     * ("gitz", "missing", "not a hook of gitz") and whether an older hook is chained
+     * (<name>.pre-gitz, called first).
+     */
+    pub fn hooks_state(&self) -> (PathBuf, Vec<(String, &'static str, bool)>) {
+        let dir = self.hooks_dir().unwrap_or_else(|_| self.root.join(".git/hooks"));
+        let states = HOOKS
+            .iter()
+            .map(|name| {
+                let state = match fs::read_to_string(dir.join(name)) {
+                    Ok(text) if text.contains(HOOK_MARK) => "gitz",
+                    Ok(_) => "not a hook of gitz",
+                    Err(_) => "missing",
+                };
+                (name.to_string(), state, dir.join(format!("{name}.{CHAINED}")).exists())
+            })
+            .collect();
+        (dir, states)
     }
 
     pub fn missing_hooks(&self) -> Vec<String> {
