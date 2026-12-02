@@ -66,7 +66,6 @@ else
 
 # gitz - https://github.com/stopsopa/gitz
 export PATH="${HOME}/.gitz:${PATH}"
-export GITZ_SSH_KEY="${HOME}/.ssh/gitz.pub"
 EEE
   echo "added to ~/.zshrc"
 fi
@@ -80,7 +79,6 @@ else
 
 # gitz - https://github.com/stopsopa/gitz
 export PATH="${HOME}/.gitz:${PATH}"
-export GITZ_SSH_KEY="${HOME}/.ssh/gitz.pub"
 EEE
   echo "added to ~/.bashrc"
 fi
