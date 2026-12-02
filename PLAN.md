@@ -56,7 +56,7 @@ GITZ_LIST=(
 
 | Variable | |
 |---|---|
-| `GITZ_SSH_KEY` | which key of the ssh-agent: path of a public key or `SHA256:...` fingerprint. `ssh-ed25519` or `ssh-rsa` |
+| `GITZ_SSH_KEY` | which key of the ssh-agent: path of its private key file, of its public key file, or its `SHA256:...` fingerprint. It only names the key, the agent signs. `ssh-ed25519` or `ssh-rsa` |
 | `SSH_AUTH_SOCK` | the agent |
 
 - not defined: every command fails, except `gitz init`, `gitz verify`, `--help`, `--version`

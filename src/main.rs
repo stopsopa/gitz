@@ -35,7 +35,7 @@ const VARS: [Var; 5] = [
     Var {
         name: crypto::ENV_KEY,
         default: "",
-        about: "REQUIRED. Which key of the ssh-agent encrypts: the path of a public key file (*.pub) or a fingerprint (SHA256:...). ssh-ed25519 or ssh-rsa",
+        about: "REQUIRED. Which key of the ssh-agent encrypts: the path of its private key file, of its public key file (*.pub), or its fingerprint (SHA256:...). It only names the key: the key has to be loaded in the ssh-agent (ssh-add). ssh-ed25519 or ssh-rsa",
     },
     Var {
         name: "SSH_AUTH_SOCK",

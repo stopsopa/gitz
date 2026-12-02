@@ -566,7 +566,7 @@ pub fn rekey(args: &[String]) -> Result<i32, String> {
     let rewrap = args.iter().any(|a| a == "--rewrap-only");
     let values: Vec<&String> = args.iter().filter(|a| *a != "--rewrap-only").collect();
     let [value] = values[..] else {
-        return Err("usage: gitz rekey <new key> [--rewrap-only]\n  <new key>: the path of a public key file (*.pub) or a fingerprint (SHA256:...), loaded in the ssh-agent like the current one".to_string());
+        return Err("usage: gitz rekey <new key> [--rewrap-only]\n  <new key>: the path of its private or public key file, or its fingerprint (SHA256:...); loaded in the ssh-agent like the current one".to_string());
     };
     if value.starts_with('-') {
         return Err(format!("unknown option >{value}< (gitz rekey <new key> [--rewrap-only])"));

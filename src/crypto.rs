@@ -2,10 +2,16 @@
  * The encryption: everything goes through the library of https://github.com/stopsopa/encrypt
  * (crate "ssenc", format ssenc1), compiled into this binary.
  *
- *   GITZ_SSH_KEY    which key: the path of a public key file (*.pub), or the fingerprint
- *                   (SHA256:...) of a key. The key has to be loaded in the ssh-agent
- *                   (SSH_AUTH_SOCK): the library asks the agent for a signature, the private
- *                   key never leaves it.
+ *   GITZ_SSH_KEY    which key, one of:
+ *                     - the path of the private key file          ~/.ssh/gitz
+ *                     - the path of the public key file           ~/.ssh/gitz.pub
+ *                     - the fingerprint of the key                SHA256:...
+ *                   Whichever form: it only NAMES the key. The key has to be loaded in the
+ *                   ssh-agent (SSH_AUTH_SOCK): the library asks the agent for a signature.
+ *                   A private key file is never used to sign and its passphrase is never
+ *                   needed: only its public part is read (from the file next to it with
+ *                   ".pub", else from the header of the private key file, which is not
+ *                   encrypted).
  *
  * An encrypted file is recognized without any key: it is a text which starts with the line
  * "#ssenc1 ..." followed by "#slot ..." lines (one for each key which opens it).
@@ -24,8 +30,10 @@ pub struct KeyRef {
     pub key: Key,
     // SHA256:...
     pub fingerprint: String,
-    // the path of the public key file, None when the key was given as a fingerprint
+    // the key file as it was given (private or public), None when the key was given as a fingerprint
     pub file: Option<String>,
+    // the path of the private key file, when it is known: what "ssh-add" needs
+    pub private: Option<String>,
     // where it came from, for messages: "GITZ_SSH_KEY" or "<new key>"
     pub name: String,
 }
@@ -33,12 +41,10 @@ pub struct KeyRef {
 impl KeyRef {
     // how to load this key into the agent
     pub fn ssh_add(&self) -> String {
-        match &self.file {
-            Some(file) => match file.strip_suffix(".pub") {
-                Some(private) => format!("ssh-add \"{private}\""),
-                None => "ssh-add <the private key of that public key>".to_string(),
-            },
-            None => "ssh-add <the private key with that fingerprint>".to_string(),
+        match (&self.private, &self.file) {
+            (Some(private), _) => format!("ssh-add \"{private}\""),
+            (None, Some(_)) => "ssh-add <the private key of that public key>".to_string(),
+            (None, None) => "ssh-add <the private key with that fingerprint>".to_string(),
         }
     }
 
@@ -51,6 +57,71 @@ impl KeyRef {
     }
 }
 
+// standard base64 (the body of a key file), white space skipped. None: not base64
+fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut buffer: u32 = 0;
+    let mut bits = 0;
+    for c in text.bytes() {
+        let value = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b' ' | b'\t' | b'\r' | b'\n' => continue,
+            _ => return None,
+        };
+        buffer = (buffer << 6) | value as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buffer >> bits) as u8);
+            buffer &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
+// "string" of the ssh wire format: 4 bytes of length, then the bytes
+fn wire_string(data: &[u8], at: usize) -> Option<(&[u8], usize)> {
+    let length = u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?) as usize;
+    let end = at.checked_add(4)?.checked_add(length)?;
+    Some((data.get(at + 4..end)?, end))
+}
+
+/**
+ * The public key which is written inside an OpenSSH private key file.
+ * The file ("-----BEGIN OPENSSH PRIVATE KEY-----") starts with a part which is never encrypted,
+ * also when the key has a passphrase: "openssh-key-v1", the names of the cipher and of the kdf,
+ * the number of keys, and the public key. Only that part is read here.
+ * None: not such a file (e.g. the old PEM format, which has no readable public part).
+ */
+fn public_blob_of_private(text: &str) -> Option<Vec<u8>> {
+    const BEGIN: &str = "-----BEGIN OPENSSH PRIVATE KEY-----";
+    const END: &str = "-----END OPENSSH PRIVATE KEY-----";
+    let body = text.split_once(BEGIN)?.1.split_once(END)?.0;
+    let data = base64_decode(body)?;
+    let rest = data.strip_prefix(b"openssh-key-v1\0")?;
+    let (_cipher, at) = wire_string(rest, 0)?;
+    let (_kdf, at) = wire_string(rest, at)?;
+    let (_kdf_options, at) = wire_string(rest, at)?;
+    // number of keys
+    let at = at.checked_add(4).filter(|at| *at <= rest.len())?;
+    let (blob, _) = wire_string(rest, at)?;
+    Some(blob.to_vec())
+}
+
+fn supported(name: &str, value: &str, blob: &[u8]) -> Result<(), String> {
+    let kind = ssenc::ssh_key_type(blob).map_err(|e| format!("{name}=>{value}<: {e}"))?;
+    if kind != "ssh-ed25519" && kind != "ssh-rsa" {
+        return Err(format!(
+            "{name}=>{value}<: key type >{kind}< is not supported, only ssh-ed25519 and ssh-rsa (their signatures are deterministic)"
+        ));
+    }
+    Ok(())
+}
+
 // value of GITZ_SSH_KEY (or the argument of "gitz rekey") -> key
 pub fn key_from(name: &str, value: &str) -> Result<KeyRef, String> {
     if value.starts_with("SHA256:") {
@@ -58,32 +129,56 @@ pub fn key_from(name: &str, value: &str) -> Result<KeyRef, String> {
             key: Key::ssh_fingerprint(value),
             fingerprint: value.to_string(),
             file: None,
+            private: None,
             name: name.to_string(),
         });
     }
     let path = expand_tilde(value);
-    let text = fs::read_to_string(&path).map_err(|e| {
-        format!("{name}=>{value}< is neither a fingerprint (SHA256:...) nor a public key file which can be read: {e}")
+    let shown = path.display().to_string();
+    let text = fs::read(&path).map(|bytes| String::from_utf8_lossy(&bytes).to_string()).map_err(|e| {
+        format!(
+            "{name}=>{value}< is not a key file which can be read: {e}\n  it has to be the path of a private key file, of a public key file (*.pub), or a fingerprint (SHA256:...)"
+        )
     })?;
-    let blob = ssenc::ssh_parse_public_key(&text)
-        .map_err(|e| format!("{name}=>{value}<: {e} (it has to be the PUBLIC key file, *.pub)"))?;
-    let kind = ssenc::ssh_key_type(&blob).map_err(|e| format!("{name}=>{value}<: {e}"))?;
-    if kind != "ssh-ed25519" && kind != "ssh-rsa" {
-        return Err(format!(
-            "{name}=>{value}<: key type >{kind}< is not supported, only ssh-ed25519 and ssh-rsa (their signatures are deterministic)"
-        ));
+
+    // a private key file: only its public part is needed, the key itself has to be in the ssh-agent
+    if text.contains("PRIVATE KEY-----") {
+        let public = format!("{shown}.pub");
+        let blob = match fs::read_to_string(&public).ok().and_then(|text| ssenc::ssh_parse_public_key(&text).ok()) {
+            Some(blob) => blob,
+            None => public_blob_of_private(&text).ok_or_else(|| {
+                format!(
+                    "{name}=>{value}<: the public key can't be read from this private key file (an old format?) and there is no >{public}<\n  create it: ssh-keygen -y -f \"{shown}\" > \"{public}\""
+                )
+            })?,
+        };
+        supported(name, value, &blob)?;
+        let fingerprint = ssenc::ssh_fingerprint(&blob);
+        return Ok(KeyRef {
+            // the agent is asked for the key with this fingerprint
+            key: Key::ssh_fingerprint(fingerprint.clone()),
+            fingerprint,
+            file: Some(shown.clone()),
+            private: Some(shown),
+            name: name.to_string(),
+        });
     }
+
+    let blob = ssenc::ssh_parse_public_key(&text)
+        .map_err(|e| format!("{name}=>{value}<: {e} (it has to be a key file made by ssh-keygen: the private one or the public one, *.pub)"))?;
+    supported(name, value, &blob)?;
     Ok(KeyRef {
         key: Key::ssh_public_key(text),
         fingerprint: ssenc::ssh_fingerprint(&blob),
-        file: Some(path.display().to_string()),
+        private: shown.strip_suffix(".pub").map(str::to_string),
+        file: Some(shown),
         name: name.to_string(),
     })
 }
 
 pub fn undefined() -> String {
     format!(
-        "env var {ENV_KEY} is not defined: it has to name the key of the ssh-agent to encrypt with, e.g.\n  export {ENV_KEY}=\"${{HOME}}/.ssh/gitz.pub\"      (a public key file, or a fingerprint SHA256:...)"
+        "env var {ENV_KEY} is not defined: it has to name the key of the ssh-agent to encrypt with, e.g.\n  export {ENV_KEY}=\"${{HOME}}/.ssh/gitz\"      (the path of a private or public key file, or a fingerprint SHA256:...)"
     )
 }
 
@@ -198,4 +293,43 @@ pub fn rekey(encrypted: &[u8], old: &KeyRef, new: &KeyRef, rewrap: bool) -> Resu
             ),
             _ => format!("{}: {}", e.kind.as_str(), e.message),
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // a key generated only for this test (ssh-keygen -t ed25519 -N ""), used nowhere
+    const PRIVATE: &str = "-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
+QyNTUxOQAAACAcKL5/9wjBflhcDNHI3/RO36fhlJa8JyrO8o+0tg7PwwAAAJgg6WzZIOls
+2QAAAAtzc2gtZWQyNTUxOQAAACAcKL5/9wjBflhcDNHI3/RO36fhlJa8JyrO8o+0tg7Pww
+AAAEC3FkGG8BPaIXLX4jOL8OMUfnHGA7YxkN1rP5lQw1Z3hRwovn/3CMF+WFwM0cjf9E7f
+p+GUlrwnKs7yj7S2Ds/DAAAADmdpdHotdW5pdC10ZXN0AQIDBAUGBw==
+-----END OPENSSH PRIVATE KEY-----
+";
+    const PUBLIC: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBwovn/3CMF+WFwM0cjf9E7fp+GUlrwnKs7yj7S2Ds/D gitz-unit-test";
+
+    #[test]
+    fn public_part_of_a_private_key() {
+        let from_private = public_blob_of_private(PRIVATE).expect("the public part");
+        let from_public = ssenc::ssh_parse_public_key(PUBLIC).expect("the public key file");
+        assert_eq!(from_private, from_public);
+        assert_eq!(ssenc::ssh_key_type(&from_private).unwrap(), "ssh-ed25519");
+    }
+
+    #[test]
+    fn not_a_private_key() {
+        assert!(public_blob_of_private("").is_none());
+        assert!(public_blob_of_private(PUBLIC).is_none());
+        assert!(public_blob_of_private("-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----\n").is_none());
+        assert!(public_blob_of_private("-----BEGIN OPENSSH PRIVATE KEY-----\nb3Blbg==\n-----END OPENSSH PRIVATE KEY-----\n").is_none());
+    }
+
+    #[test]
+    fn base64() {
+        assert_eq!(base64_decode("aGVsbG8=").unwrap(), b"hello");
+        assert_eq!(base64_decode("aGVs\nbG8h").unwrap(), b"hello!");
+        assert!(base64_decode("a*b").is_none());
+    }
 }

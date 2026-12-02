@@ -113,17 +113,18 @@ EXPECTED_STDERR=""
 EXPECTED_CODE="0"
 test "verify needs no key"
 
-COMMAND='cd "${WORK}/a" && GITZ_SSH_KEY="${WORK}/keys/nothing.pub" gitz add .env 2>&1 | has "is neither a fingerprint (SHA256:...) nor a public key file which can be read"'
-EXPECTED_STDOUT="is neither a fingerprint (SHA256:...) nor a public key file which can be read"
+COMMAND='cd "${WORK}/a" && GITZ_SSH_KEY="${WORK}/keys/nothing.pub" gitz add .env 2>&1 | has "is not a key file which can be read" "it has to be the path of a private key file, of a public key file (*.pub), or a fingerprint (SHA256:...)"'
+EXPECTED_STDOUT="is not a key file which can be read
+it has to be the path of a private key file, of a public key file (*.pub), or a fingerprint (SHA256:...)"
 EXPECTED_STDERR=""
 EXPECTED_CODE="1"
 test "GITZ_SSH_KEY which is not a file"
 
-COMMAND='cd "${WORK}/a" && GITZ_SSH_KEY="${WORK}/keys/key1" gitz add .env 2>&1 | has "it has to be the PUBLIC key file, *.pub"'
-EXPECTED_STDOUT="it has to be the PUBLIC key file, *.pub"
+COMMAND='cd "${WORK}/a" && GITZ_SSH_KEY="${WORK}/gitconfig" gitz add .env 2>&1 | has "it has to be a key file made by ssh-keygen: the private one or the public one, *.pub"'
+EXPECTED_STDOUT="it has to be a key file made by ssh-keygen: the private one or the public one, *.pub"
 EXPECTED_STDERR=""
 EXPECTED_CODE="1"
-test "GITZ_SSH_KEY which is the private key"
+test "GITZ_SSH_KEY which is a file, but not a key"
 
 # the key is defined, but not loaded in the agent
 COMMAND='cd "${WORK}/a" && gitz add .env 2>&1 | has "has to be loaded in the ssh-agent" "ssh-add \"${WORK}/keys/key1\""'
@@ -132,3 +133,50 @@ ssh-add \"${WORK}/keys/key1\""
 EXPECTED_STDERR=""
 EXPECTED_CODE="1"
 test "add fails when the key is not loaded in the ssh-agent, and says which ssh-add to run"
+
+# ---------- the three ways to name the key: private key file, public key file, fingerprint ----------
+
+# a private key without a .pub file next to it, and one protected with a passphrase:
+# only the part of the file which is not encrypted is read, the passphrase is never needed
+cp "${WORK}/keys/key1" "${WORK}/keys/alone"
+ssh-keygen -q -t ed25519 -N "a passphrase" -C "gitz-test-locked" -f "${WORK}/keys/locked" || fail "ssh-keygen failed"
+FP_LOCKED="$(ssh-keygen -lf "${WORK}/keys/locked.pub" | cut -d " " -f 2)"
+rm "${WORK}/keys/locked.pub"
+
+COMMAND='cd "${WORK}/a" && for VALUE in "${WORK}/keys/key1" "${WORK}/keys/key1.pub" "${WORK}/keys/alone" "${FP1}"; do GITZ_SSH_KEY="${VALUE}" gitz status | grep "^ok   GITZ_SSH_KEY" | sed "s/.*(\(SHA256:.*\))/\1/"; done; echo "expected: ${FP1}"'
+EXPECTED_STDOUT="${FP1}
+${FP1}
+${FP1}
+${FP1}
+expected: ${FP1}"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "private key file, public key file, private key file without .pub, fingerprint: the same key"
+
+COMMAND='cd "${WORK}/a" && GITZ_SSH_KEY="${WORK}/keys/locked" gitz status | has "(${FP_LOCKED})" "ssh-add \"${WORK}/keys/locked\""'
+EXPECTED_STDOUT="(${FP_LOCKED})
+ssh-add \"${WORK}/keys/locked\""
+EXPECTED_STDERR=""
+EXPECTED_CODE="1"
+test "a private key with a passphrase: its fingerprint is read without the passphrase (it is not in the agent: status fails)"
+
+# the private key file only names the key: the agent signs
+key_load 1
+
+COMMAND='cd "${WORK}/a" && GITZ_SSH_KEY="${WORK}/keys/alone" gitz add .env | has "added, staged encrypted: .env" && [[ "$(keys_of a :.env)" == "${FP1}" ]] && echo "encrypted for key1" && GITZ_SSH_KEY="${WORK}/keys/alone" gitz status | tail -n 1 && eval "$(GITZ_SSH_KEY="${WORK}/keys/alone" gitz status | tail -n 1)"'
+EXPECTED_STDOUT="added, staged encrypted: .env
+encrypted for key1
+    ssh-keygen -lf \"${WORK}/keys/alone\" | cut -d \" \" -f 2
+${FP1}"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "GITZ_SSH_KEY = path of the private key: add encrypts, status prints the ssh-keygen line for that file"
+
+key_unload 1
+
+COMMAND='cd "${WORK}/a" && echo "more" >> README.md && GITZ_SSH_KEY="${WORK}/keys/alone" git add README.md 2>&1 | has "has to be loaded in the ssh-agent" "ssh-add \"${WORK}/keys/alone\""'
+EXPECTED_STDOUT="has to be loaded in the ssh-agent
+ssh-add \"${WORK}/keys/alone\""
+EXPECTED_STDERR=""
+EXPECTED_CODE="128"
+test "the private key file is never used to sign: without the key in the agent git is stopped"

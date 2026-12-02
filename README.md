@@ -90,8 +90,20 @@ Open a new terminal, then `gitz --version`.
 
 ### The key
 
-`GITZ_SSH_KEY` names the key gitz encrypts with: the path of a **public** key file, or a
-fingerprint (`SHA256:...`). A separate key only for gitz, next to the ones you already have:
+`GITZ_SSH_KEY` names the key gitz encrypts with. Any of the three:
+
+```sh
+export GITZ_SSH_KEY="${HOME}/.ssh/gitz"          # the path of the private key file
+export GITZ_SSH_KEY="${HOME}/.ssh/gitz.pub"      # the path of the public key file
+export GITZ_SSH_KEY="SHA256:uy1Sqt1s..."         # the fingerprint (ssh-add -l)
+```
+
+Whichever form, it **only names the key: the key has to be loaded in the ssh-agent**
+(`ssh-add`), the agent does the signing. A private key file is never used to sign and its
+passphrase is never asked for: gitz reads only its public part (from the `.pub` next to it,
+else from the header of the private key file, which is not encrypted).
+
+A separate key only for gitz, next to the ones you already have:
 
 ```sh
 ssh-keygen -t ed25519 -C "gitz" -f ~/.ssh/gitz      # creates ~/.ssh/gitz and ~/.ssh/gitz.pub
@@ -99,6 +111,19 @@ ssh-add ~/.ssh/gitz                                  # into the agent (again aft
                                                      # macOS: ssh-add --apple-use-keychain keeps it)
 ssh-add -l                                           # expect: a line with the fingerprint of that key
 ```
+
+The fingerprint, for the third form of `GITZ_SSH_KEY`: from the key file, or from the agent
+(the second column of the line of that key):
+
+```sh
+ssh-keygen -lf ~/.ssh/gitz.pub | cut -d " " -f 2     # SHA256:uy1Sqt1sUxe+QkZye05sQOiGmtaf6rgvLf+t0fGALRk
+ssh-add -l                                           # 256 SHA256:uy1Sqt1s... gitz (ED25519)
+
+export GITZ_SSH_KEY="$(ssh-keygen -lf ~/.ssh/gitz.pub | cut -d " " -f 2)"
+```
+
+A fingerprint needs no key file on the machine at all, only the key in the agent (e.g. an
+agent forwarded over ssh). `gitz status` prints the fingerprint of the key in use.
 
 **Back up `~/.ssh/gitz` (the private key).** Without it the encrypted files can't be read by
 anybody, with it everybody can read them.
@@ -235,8 +260,8 @@ file is recognized by its first lines), so it is the check for CI:
 
 ```sh
 ssh-add ~/.ssh/gitz2                         # the new key, next to the current one
-gitz rekey ~/.ssh/gitz2.pub                  # every listed file staged for the new key
-export GITZ_SSH_KEY="${HOME}/.ssh/gitz2.pub" # and in the startup file of the shell
+gitz rekey ~/.ssh/gitz2                      # every listed file staged for the new key
+export GITZ_SSH_KEY="${HOME}/.ssh/gitz2"     # and in the startup file of the shell
 git commit -m "gitz rekey" && git push
 gitz status                                  # every stored version: the new fingerprint
 ```
@@ -300,7 +325,7 @@ Called by git, not by you: `gitz filter-process`, `clean`, `smudge`, `textconv`,
 
 | Variable | Default | |
 |---|---|---|
-| `GITZ_SSH_KEY` | | **required.** The path of a public key file or a fingerprint `SHA256:...`. Without it everything fails except `gitz init`, `gitz verify`, `--help`, `--version` |
+| `GITZ_SSH_KEY` | | **required.** Which key of the ssh-agent: the path of its private key file, of its public key file (`*.pub`), or its fingerprint `SHA256:...` ([the key](#the-key)). Without it everything fails except `gitz init`, `gitz verify`, `--help`, `--version` |
 | `SSH_AUTH_SOCK` | | the ssh-agent which has that key loaded |
 | `GITZ_TEMPLATE` | `https://raw.githubusercontent.com/stopsopa/gitz/main/gitz.template.sh` | `gitz init`: where the template of `gitz.sh` comes from, an url or a local file |
 | `GITZ_RELEASES` | `https://github.com/stopsopa/gitz/releases` | `gitz --update`: an url or a local directory |
