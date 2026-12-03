@@ -70,8 +70,8 @@ Everything is per repository, there is no machine-wide step.
 | Command | Does |
 |---|---|
 | `gitz init` | once in every clone. No `gitz.sh`: creates it from the template (downloaded from GitHub, this repository). Writes the filter, diff and merge definitions into `.git/config`; installs the hooks (existing hooks are kept and chained). In a clone which came with `gitz.sh`: decrypts the listed files |
-| `gitz add <file or directory>...` | adds to the list in `gitz.sh`, stages the files (and `gitz.sh`) encrypted. A directory: every file found below it is added as its own line (files ignored by git are skipped). Says what was added. Warns when a file is already in the history plain |
-| `gitz remove <path>...` | the opposite: the next commit stores it plain |
+| `gitz add <file or directory>...` | adds to the list in `gitz.sh`. Only `gitz.sh` is changed, nothing is staged: staging is the decision of the user (git encrypts a listed file when it is staged). A directory: every file found below it is added as its own line (files ignored by git and symbolic links are skipped). Says what was added. Warns when a file is already in the history plain |
+| `gitz remove <path>...` | the opposite: only `gitz.sh` is changed, nothing is staged; staged afterwards the file is stored plain |
 | `gitz status` | first the health lines (config, key in the agent, filters, hooks), then every listed file: stored encrypted or plain (last commit, remote) and with which key (fingerprint). At the end it prints, ready to copy, the command which gives the fingerprint of the key in use, to compare with the list: `ssh-keygen -lf "${GITZ_SSH_KEY}" \| cut -d " " -f 2` (with the real path; `GITZ_SSH_KEY` is a fingerprint: `ssh-add -l`). Exit 1 when something is wrong |
 | `gitz verify [<commits>]` | exit 1 when a listed file is stored plain in the given commits (default: the last one). Needs no key: an encrypted file is recognized by its header. The hooks use it; meant also for CI |
 | `gitz rekey <new key>` | every listed file encrypted again for the new key (new data key; `--rewrap-only`: only the `#slot` lines). Then commit, push, change `GITZ_SSH_KEY` |

@@ -1,7 +1,7 @@
 # Test 011: the event `GITZ_EVENT_ADD`
 
 `GITZ_EVENT_ADD` holds a command line of the user (`/bin/bash path/to/script.sh`). gitz runs
-it after `gitz add` put new files on the list and staged them. The test uses a script
+it after `gitz add` put new files on the list. The test uses a script
 (`tmp/event.sh`) which prints what it was given: its arguments, every line of its stdin, the
 event, whether it runs in the root of the repository, and two lines on stderr.
 
@@ -17,7 +17,7 @@ Checked:
   new one only the new one is on stdin. Also an add which gets as far as writing the list
   and then can't stage: the list is put back, the command is not run
 - **the exit code**: the command ends with 7, `gitz add` ends with 7 and says so on stderr;
-  the file stays on the list and staged encrypted (the event runs after the work, nothing is
+  the file stays on the list (the event runs after the work, nothing is
   taken back)
 - **the value is a command line**: quotes around a script path with spaces work, and the
   arguments written in the value are the only arguments of the command

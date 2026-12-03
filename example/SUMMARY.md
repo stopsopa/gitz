@@ -5,7 +5,7 @@ keys, a bare repository playing the remote, and two clones. Each step: the comma
 to check it and what to expect.
 
 The same guide as one script, with a check after every command:
-[auto.sh](auto.sh) (`/bin/bash example/auto.sh`, 30 steps).
+[auto.sh](auto.sh) (`/bin/bash example/auto.sh`, 31 steps).
 
 **Your own ssh-agent is used.** The guide loads two keys into it (`gitz-example-key`,
 `gitz-example-key2`) and takes them out at the end. Your other keys are not touched.
@@ -86,17 +86,20 @@ ssh-add keys/key
 ssh-add -l                                        # expect: the line with ${KEY}
 ```
 
-## 4. gitz add, commit
+## 4. gitz add, git add, commit
 
 ```sh
 (cd a && gitz add .env secrets)
 ```
 
-Expect `added, staged encrypted:` for `.env`, `secrets/cert.bin`, `secrets/token.txt`: a
-directory becomes one line for each file.
+Expect `added to gitz.sh:` for `.env`, `secrets/cert.bin`, `secrets/token.txt` (a directory
+becomes one line for each file), and `nothing was staged`: only `gitz.sh` was changed.
 
 ```sh
 cat a/gitz.sh                                     # three lines in the list
+git -C a diff --cached --name-only                # nothing: what is staged is your decision
+
+(cd a && git add gitz.sh .env secrets)            # git encrypts the listed files on the way in
 git -C a cat-file blob :.env                      # staged: #ssenc1 lines ..., #slot ... ${KEY} ..., tokens
 git -C a cat-file blob :secrets/cert.bin | head -n 1      # #ssenc1 blob ...
 

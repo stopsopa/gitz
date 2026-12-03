@@ -175,14 +175,14 @@ test "a private key with a passphrase: its fingerprint is read without the passp
 # the private key file only names the key: the agent signs
 key_load 1
 
-COMMAND='cd "${WORK}/a" && GITZ_SSH_KEY="${WORK}/keys/alone" gitz add .env | has "added, staged encrypted: .env" && [[ "$(keys_of a :.env)" == "${FP1}" ]] && echo "encrypted for key1" && GITZ_SSH_KEY="${WORK}/keys/alone" gitz status | tail -n 1 && eval "$(GITZ_SSH_KEY="${WORK}/keys/alone" gitz status | tail -n 1)"'
-EXPECTED_STDOUT="added, staged encrypted: .env
+COMMAND='cd "${WORK}/a" && GITZ_SSH_KEY="${WORK}/keys/alone" gitz add .env | has "added to gitz.sh: .env" && GITZ_SSH_KEY="${WORK}/keys/alone" git add gitz.sh .env && [[ "$(keys_of a :.env)" == "${FP1}" ]] && echo "encrypted for key1" && GITZ_SSH_KEY="${WORK}/keys/alone" gitz status | tail -n 1 && eval "$(GITZ_SSH_KEY="${WORK}/keys/alone" gitz status | tail -n 1)"'
+EXPECTED_STDOUT="added to gitz.sh: .env
 encrypted for key1
     ssh-keygen -lf \"${WORK}/keys/alone\" | cut -d \" \" -f 2
 ${FP1}"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "GITZ_SSH_KEY = path of the private key: add encrypts, status prints the ssh-keygen line for that file"
+test "GITZ_SSH_KEY = path of the private key: git add encrypts with that key, status prints the ssh-keygen line for that file"
 
 key_unload 1
 

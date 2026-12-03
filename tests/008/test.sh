@@ -54,7 +54,7 @@ EXPECTED_STDERR=""
 EXPECTED_CODE="0"
 test "init keeps a hook which was there: renamed to pre-commit.pre-gitz"
 
-COMMAND='cd "${WORK}/a" && printf "A=1\n" > .env && gitz add .env > /dev/null && git commit -q -m "secrets" 2>&1'
+COMMAND='cd "${WORK}/a" && printf "A=1\n" > .env && gitz add .env > /dev/null && git add gitz.sh .env && git commit -q -m "secrets" 2>&1'
 EXPECTED_STDOUT="own pre-commit hook was called
 gitz: committed encrypted: .env"
 EXPECTED_STDERR=""
@@ -165,23 +165,23 @@ test "gitz.template.sh of this repository is a valid empty list"
 
 new_repo n
 
-COMMAND='cd "${WORK}/n" && mkdir -p sub/deep && printf "S=1\n" > sub/deep/secret.txt && cd sub && gitz add deep/secret.txt && cd .. && kind n :sub/deep/secret.txt && git commit -q -m "s" 2>&1'
+COMMAND='cd "${WORK}/n" && mkdir -p sub/deep && printf "S=1\n" > sub/deep/secret.txt && cd sub && gitz add deep/secret.txt && cd .. && git add gitz.sh sub && kind n :sub/deep/secret.txt && git commit -q -m "s" 2>&1'
 EXPECTED_STDOUT="created gitz.sh (the list of encrypted files)
 filter, diff and merge of gitz defined in .git/config
 .git/info/attributes updated (\"* filter=gitz\" and the listed files)
 hooks installed: pre-commit, pre-push, post-checkout, post-merge
-added, staged encrypted: sub/deep/secret.txt
-gitz.sh is staged too. Next: git commit
+added to gitz.sh: sub/deep/secret.txt
+nothing was staged, that is yours to do: git add gitz.sh and the added files (git encrypts a listed file when it is staged)
 lines
 gitz: committed encrypted: sub/deep/secret.txt"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
 test "gitz add in a repository without gitz init (from a subdirectory): it does the init first"
 
-COMMAND='cd "${WORK}/n/sub/deep" && gitz status | has "ok   gitz.sh: 1 file(s) listed" "sub/deep/secret.txt" && gitz remove secret.txt | has "removed from the list, staged PLAIN: sub/deep/secret.txt"'
+COMMAND='cd "${WORK}/n/sub/deep" && gitz status | has "ok   gitz.sh: 1 file(s) listed" "sub/deep/secret.txt" && gitz remove secret.txt | has "removed from gitz.sh: sub/deep/secret.txt"'
 EXPECTED_STDOUT="ok   gitz.sh: 1 file(s) listed
 sub/deep/secret.txt
-removed from the list, staged PLAIN: sub/deep/secret.txt"
+removed from gitz.sh: sub/deep/secret.txt"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
 test "status and remove from a subdirectory: paths are relative to the current directory"
@@ -190,7 +190,7 @@ test "status and remove from a subdirectory: paths are relative to the current d
 
 new_repo s
 
-COMMAND='cd "${WORK}/s" && printf "a\n" > "we\"ird \$name [1]*.txt" && gitz add "we\"ird \$name [1]*.txt" > /dev/null && sed -n "/^GITZ_LIST=(/,/^)/p" gitz.sh && kind s ":we\"ird \$name [1]*.txt" && git commit -q -m "weird" 2>&1 && git status --short && echo "clean" && printf "b\n" >> "we\"ird \$name [1]*.txt" && git diff | grep "^[-+][ab]$"'
+COMMAND='cd "${WORK}/s" && printf "a\n" > "we\"ird \$name [1]*.txt" && gitz add "we\"ird \$name [1]*.txt" > /dev/null && git add -A && sed -n "/^GITZ_LIST=(/,/^)/p" gitz.sh && kind s ":we\"ird \$name [1]*.txt" && git commit -q -m "weird" 2>&1 && git status --short && echo "clean" && printf "b\n" >> "we\"ird \$name [1]*.txt" && git diff | grep "^[-+][ab]$"'
 EXPECTED_STDOUT='GITZ_LIST=(
     "we\"ird \$name [1]*.txt"
 )

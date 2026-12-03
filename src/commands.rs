@@ -72,10 +72,6 @@ fn connect(repo: &Repo, list: &[String]) -> Result<Vec<String>, String> {
     Ok(done)
 }
 
-fn connected(repo: &Repo) -> bool {
-    repo.missing_settings().is_empty() && repo.has_filter_for_all() && repo.missing_hooks().is_empty()
-}
-
 fn template() -> Result<String, String> {
     let source = env(ENV_TEMPLATE).unwrap_or_else(|| TEMPLATE_URL.to_string());
     let content = fetch(&source).map_err(|e| {
@@ -363,8 +359,8 @@ pub fn add(args: &[String]) -> Result<i32, String> {
     let text = config::add(&before, &new)?;
     write_atomic(&repo.root.join(CONFIG), text.as_bytes())?;
 
-    // all or nothing: when the files can't be staged encrypted, the list is as it was
-    if let Err(e) = stage_added(&repo, &new) {
+    // all or nothing: when the clone can't be connected with gitz, the list is as it was
+    if let Err(e) = after_list_change(&repo, &new, &[]) {
         write_atomic(&repo.root.join(CONFIG), before.as_bytes())?;
         if let Ok(Some(list)) = config::load(&repo.root) {
             let _ = repo.write_attributes(&list);
@@ -373,9 +369,11 @@ pub fn add(args: &[String]) -> Result<i32, String> {
     }
 
     for path in &new {
-        println!("{}", green_out(&format!("added, staged encrypted: {path}")));
+        println!("{}", green_out(&format!("added to {CONFIG}: {path}")));
     }
-    println!("{CONFIG} is staged too. Next: git commit");
+    println!(
+        "nothing was staged, that is yours to do: git add {CONFIG} and the added files (git encrypts a listed file when it is staged)"
+    );
     if !in_history.is_empty() {
         println!(
             "{}",
@@ -392,7 +390,7 @@ pub fn add(args: &[String]) -> Result<i32, String> {
             eprintln!(
                 "{}",
                 crate::util::red(&format!(
-                    "gitz: the command of {} ended with exit code {code}: that is the exit code of gitz add (the files stay added and staged)",
+                    "gitz: the command of {} ended with exit code {code}: that is the exit code of gitz add (the files stay added to {CONFIG})",
                     crate::events::ENV_ADD
                 ))
             );
@@ -402,15 +400,29 @@ pub fn add(args: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
-// the second half of "gitz add": the new list is already written to gitz.sh
-fn stage_added(repo: &Repo, new: &[String]) -> Result<(), String> {
+/**
+ * gitz add and gitz remove change only gitz.sh: NOTHING IS STAGED, what goes into a commit is
+ * the decision of the user. This is everything else which has to follow the new list:
+ *
+ *   - the paths which "gitz remove" allows to be stored plain again (.git/gitz/allow-plain)
+ *   - the connection of this clone with gitz, and the attributes of the listed files
+ *   - the files whose state changed (added / removed) and which git already tracks get a new
+ *     modification time. Their content is not touched. Without it git would not look at them
+ *     again (a file which didn't change is "not modified" for git, whatever the filter would
+ *     do with it now), "git status" would show nothing, and "git add <file>" would do nothing.
+ *     With it "git status" shows them as modified and a plain "git add" stages them the new
+ *     way: encrypted after gitz add, plain after gitz remove.
+ */
+fn after_list_change(repo: &Repo, added: &[String], removed: &[String]) -> Result<(), String> {
     let list = config::load(&repo.root)?.unwrap_or_default();
 
-    // a path which comes back to the list loses its permission to be stored plain
     let mut allowed = repo.allowed_plain();
-    let size = allowed.len();
-    allowed.retain(|path| !new.contains(path));
-    if allowed.len() != size {
+    let before = allowed.clone();
+    // a path which comes back to the list loses its permission to be stored plain
+    allowed.retain(|path| !added.contains(path));
+    // the filter refuses "stored encrypted, not listed" for everything but these
+    allowed.extend(removed.iter().cloned());
+    if allowed != before {
         repo.set_allowed_plain(&allowed)?;
     }
 
@@ -418,18 +430,14 @@ fn stage_added(repo: &Repo, new: &[String]) -> Result<(), String> {
         println!("{line}");
     }
 
-    let mut staged = vec![CONFIG.to_string()];
-    staged.extend(new.iter().cloned());
-    restage(repo, &staged)?;
-
-    // what was really staged is looked at, not what should have happened
-    let report = Checker::new(repo)?.index()?;
-    let plain: Vec<&str> = new.iter().filter(|path| report.plain.contains(path)).map(String::as_str).collect();
-    if !plain.is_empty() {
-        return Err(format!(
-            "after git add these files are still staged plain, something bypasses the filter of gitz: {}",
-            plain.join(", ")
-        ));
+    let index = repo.index()?;
+    for path in added.iter().chain(removed) {
+        if !index.contains_key(path) {
+            continue;
+        }
+        if let Ok(file) = fs::OpenOptions::new().write(true).open(repo.root.join(path)) {
+            let _ = file.set_modified(std::time::SystemTime::now());
+        }
     }
     Ok(())
 }
@@ -454,31 +462,25 @@ pub fn remove(args: &[String]) -> Result<i32, String> {
         }
     }
 
-    let text = config::remove(&read_config(&repo)?, &paths)?;
+    let before = read_config(&repo)?;
+    let text = config::remove(&before, &paths)?;
     write_atomic(&repo.root.join(CONFIG), text.as_bytes())?;
-    let list = config::load(&repo.root)?.unwrap_or_default();
 
-    // the filter refuses "stored encrypted, not listed" for everything but these
-    let mut allowed = repo.allowed_plain();
-    allowed.extend(paths.iter().cloned());
-    repo.set_allowed_plain(&allowed)?;
-    repo.write_attributes(&list)?;
-
-    let index = repo.index()?;
-    let mut staged = vec![CONFIG.to_string()];
-    staged.extend(paths.iter().filter(|p| index.contains_key(*p) && repo.root.join(p).is_file()).cloned());
-    if connected(&repo) {
-        restage(&repo, &staged)?;
+    if let Err(e) = after_list_change(&repo, &[], &paths) {
+        write_atomic(&repo.root.join(CONFIG), before.as_bytes())?;
+        return Err(format!("{e}\n  nothing was removed: {CONFIG} is as it was"));
     }
 
     for path in &paths {
         if repo.root.join(path).is_file() {
-            println!("{}", yellow_out(&format!("removed from the list, staged PLAIN: {path}")));
+            println!("{}", yellow_out(&format!("removed from {CONFIG}: {path}")));
         } else {
-            println!("removed from the list (the file doesn't exist): {path}");
+            println!("removed from {CONFIG} (the file doesn't exist): {path}");
         }
     }
-    println!("{CONFIG} is staged too. The next commit stores these files plain (the older commits keep the encrypted versions).");
+    println!(
+        "nothing was staged, that is yours to do: git add {CONFIG} and the removed files (git stores them PLAIN from that commit on, the older commits keep the encrypted versions)"
+    );
     Ok(0)
 }
 

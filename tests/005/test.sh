@@ -36,7 +36,7 @@ new_repo a
   mkdir -p secrets
   printf 'token\n' > secrets/token.txt
   gitz init > /dev/null
-  gitz add .env secrets/token.txt > /dev/null
+  gitz add .env secrets/token.txt > /dev/null && git add gitz.sh .env secrets/token.txt
   git commit -q -m "secrets" 2> /dev/null
   git push -q -u origin main 2> /dev/null
 ) || fail "setup of repository a failed"

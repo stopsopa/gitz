@@ -4,7 +4,8 @@ Two real git repositories in `tmp/`: `a` (a working directory) and `remote.git` 
 remote `origin` of `a`). The key `key1` is loaded in the private ssh-agent of the test.
 
 What is done: `gitz init`, `gitz add` (a file, a whole directory, a path with spaces),
-`git commit`, `git push`. Then **both sides are inspected**:
+`git add`, `git commit`, `git push`. `gitz add` changes only `gitz.sh` and stages nothing
+(checked); the files are encrypted when `git add` stages them. Then **both sides are inspected**:
 
 - local working directory: every file plain, the binary file byte for byte as before
 - what git stores (staged, `HEAD`, and `main` of the remote): listed text files start with

@@ -76,7 +76,7 @@ cat <<EEE
 
   xx compile               build bin/<arch>/gitz (clones the encryption library to __linked/encrypt)
   xx test                  compile + unit tests + tests/NNN/test.sh
-  xx example               compile + example/auto.sh: the main paths, 30 steps with checks
+  xx example               compile + example/auto.sh: the main paths, 31 steps with checks
                            (uses the ssh-agent of this terminal, see the top of example/auto.sh)
   xx publish               new tag (patch / minor / major) pushed: github actions build and publish the release
                            (before it: section "## <new tag>" in changelog.md)
@@ -117,7 +117,7 @@ set -e
 
 /bin/bash example/auto.sh
 `,
-      description: `compile + example/auto.sh: init, add, push, clone, guards, rekey in 30 checked steps. Loads two example keys into the ssh-agent of this terminal and takes them out again`,
+      description: `compile + example/auto.sh: init, add, push, clone, guards, rekey in 31 checked steps. Loads two example keys into the ssh-agent of this terminal and takes them out again`,
       confirm: true,
     },
     [`release notes preview`]: {

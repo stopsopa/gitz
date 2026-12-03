@@ -62,8 +62,11 @@ fi
 
 cd "${_DIR}" || exit 1
 
+# --no-recurse-submodules: only the tags of this repository matter here. With "submodule.recurse"
+# switched on in the git config, git fetch also fetches every submodule, and a tag which differs
+# in a submodule (submodules/xx: v1.4.0) made this fetch fail and was taken for a tag of gits
 echo "${GRAY}Fetching git tags...${RESET}"
-FETCH_OUTPUT="$(git fetch --tags 2>&1)"
+FETCH_OUTPUT="$(git fetch --tags --no-recurse-submodules 2>&1)"
 FETCH_CODE="${?}"
 echo "${FETCH_OUTPUT}"
 
@@ -114,7 +117,7 @@ EEE
       exit 1
     }
   elif [[ "${FIX}" == "remote" ]]; then
-    git fetch --tags --force || {
+    git fetch --tags --force --no-recurse-submodules || {
       echo "${0} error: git fetch --tags --force failed"
       exit 1
     }
@@ -124,7 +127,7 @@ EEE
   fi
 
   # now it has to pass
-  git fetch --tags || {
+  git fetch --tags --no-recurse-submodules || {
     echo "${0} error: git fetch --tags still fails after fix >${FIX}<"
     exit 1
   }

@@ -71,8 +71,8 @@ export GITZ_EVENT_ADD="/bin/bash ${WORK}/event.sh"
 # which of two lines of different streams comes first is not guaranteed)
 COMMAND='cd "${WORK}/a" && gitz add .env 2>&1 | grep -v "^stderr: "'
 EXPECTED_STDOUT=".git/info/attributes updated (\"* filter=gitz\" and the listed files)
-added, staged encrypted: .env
-gitz.sh is staged too. Next: git commit
+added to gitz.sh: .env
+nothing was staged, that is yours to do: git add gitz.sh and the added files (git encrypts a listed file when it is staged)
 ==== GITZ_EVENT_ADD=\"/bin/bash ${WORK}/event.sh\" === start ===
 stdout: arguments: 0
 stdout: path: >.env<
@@ -147,18 +147,18 @@ test "a listed file and a new one: only the new one is on stdin"
 
 echo "7" > "${WORK}/exit-code"
 
-COMMAND='cd "${WORK}/a" && gitz add last.txt > "${WORK}/out.txt" 2> "${WORK}/err.txt"; echo "exit code: ${?}"; grep -c "^==== .* end ===$" "${WORK}/out.txt"; cat "${WORK}/err.txt"; kind a :last.txt; grep -c "last.txt" gitz.sh'
+COMMAND='cd "${WORK}/a" && gitz add last.txt > "${WORK}/out.txt" 2> "${WORK}/err.txt"; echo "exit code: ${?}"; grep -c "^==== .* end ===$" "${WORK}/out.txt"; cat "${WORK}/err.txt"; grep -c "last.txt" gitz.sh; git add gitz.sh last.txt && kind a :last.txt'
 EXPECTED_STDOUT="exit code: 7
 1
-gitz: the command of GITZ_EVENT_ADD ended with exit code 7: that is the exit code of gitz add (the files stay added and staged)
-lines
-1"
+gitz: the command of GITZ_EVENT_ADD ended with exit code 7: that is the exit code of gitz add (the files stay added to gitz.sh)
+1
+lines"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "the command ends with 7: gitz add ends with 7, and says so; the file stays added and staged encrypted"
+test "the command ends with 7: gitz add ends with 7, and says so; the file stays on the list (git add then encrypts it)"
 
 rm "${WORK}/exit-code"
-( cd "${WORK}/a" && git commit -q -m "secrets" 2> /dev/null ) || fail "git commit failed"
+( cd "${WORK}/a" && git add -A && git commit -q -m "secrets" 2> /dev/null ) || fail "git commit failed"
 
 # ---------- the value is a command line ----------
 
@@ -179,16 +179,16 @@ test "the value is a command line: quotes for a path with spaces, own arguments;
 
 printf 'n\n' > "${WORK}/a/notfound.txt"
 
-COMMAND='cd "${WORK}/a" && GITZ_EVENT_ADD="/no/such/program" gitz add notfound.txt > "${WORK}/out.txt" 2>&1; echo "exit code: ${?}"; grep -E "^====|exit code" "${WORK}/out.txt"; grep -c "^stderr: .*/no/such/program" "${WORK}/out.txt"; kind a :notfound.txt'
+COMMAND='cd "${WORK}/a" && GITZ_EVENT_ADD="/no/such/program" gitz add notfound.txt > "${WORK}/out.txt" 2>&1; echo "exit code: ${?}"; grep -E "^====|exit code" "${WORK}/out.txt"; grep -c "^stderr: .*/no/such/program" "${WORK}/out.txt"; git add gitz.sh notfound.txt && kind a :notfound.txt'
 EXPECTED_STDOUT="exit code: 127
 ==== GITZ_EVENT_ADD=\"/no/such/program\" === start ===
 ==== GITZ_EVENT_ADD=\"/no/such/program\" === end ===
-gitz: the command of GITZ_EVENT_ADD ended with exit code 127: that is the exit code of gitz add (the files stay added and staged)
+gitz: the command of GITZ_EVENT_ADD ended with exit code 127: that is the exit code of gitz add (the files stay added to gitz.sh)
 1
 lines"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "a command which doesn't exist: exit code 127 of the shell, its message in the frame, the file stays added"
+test "a command which doesn't exist: exit code 127 of the shell, its message in the frame, the file stays on the list"
 
 printf 'u\n' > "${WORK}/a/undefined.txt"
 

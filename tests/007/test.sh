@@ -34,7 +34,7 @@ new_repo a
   cd "${WORK}/a"
   printf 'line1\nline2\nline3\nline4\nline5\n' > .env
   gitz init > /dev/null
-  gitz add .env > /dev/null
+  gitz add .env > /dev/null && git add gitz.sh .env
   git commit -q -m "secrets" 2> /dev/null
   git push -q -u origin main 2> /dev/null
 ) || fail "setup of repository a failed"

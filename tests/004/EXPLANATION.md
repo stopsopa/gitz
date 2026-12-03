@@ -16,8 +16,10 @@ A repository `a` with two listed files, committed and pushed. Then, one after an
 
 And the allowed ways:
 
-- `gitz remove`: the file leaves the list and is stored plain from the next commit
-- `gitz add` of a file which was committed plain before: encrypted from now on, with the
-  warning that the history keeps the plain version
+- `gitz remove`: the file leaves the list. Only `gitz.sh` is changed (the staged version
+  stays encrypted, `git status` shows the file as modified); after `git add` it is stored
+  plain from that commit on
+- `gitz add` of a file which git already has plain: the warning that the history keeps the
+  plain version, `git status` shows it as modified, `git add` stages it encrypted
 - a rename: `gitz add <new>` + `gitz remove <old>`
 - a repository whose list is empty: git works without any key, gitz stays out of the way

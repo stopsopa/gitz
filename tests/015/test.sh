@@ -59,13 +59,13 @@ skipped, a symbolic link (-> ../doc/readme.txt): dir_with_links/link-to-file.txt
     git stores only the link, there is nothing to encrypt
     to encrypt what it points to: gitz add \"doc/readme.txt\"   (from the root of the repository)
 .git/info/attributes updated (\"* filter=gitz\" and the listed files)
-added, staged encrypted: dir_with_links/file.txt
-gitz.sh is staged too. Next: git commit"
+added to gitz.sh: dir_with_links/file.txt
+nothing was staged, that is yours to do: git add gitz.sh and the added files (git encrypts a listed file when it is staged)"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
 test "a directory with links: the file is added, every link is skipped with what it points to and why"
 
-COMMAND='cd "${WORK}/a" && sed -n "/^GITZ_LIST=(/,/^)/p" gitz.sh; kind a :dir_with_links/file.txt; kind a :doc/readme.txt'
+COMMAND='cd "${WORK}/a" && sed -n "/^GITZ_LIST=(/,/^)/p" gitz.sh; git add gitz.sh dir_with_links/file.txt; kind a :dir_with_links/file.txt; kind a :doc/readme.txt'
 EXPECTED_STDOUT='GITZ_LIST=(
     "dir_with_links/file.txt"
 )
@@ -91,8 +91,8 @@ EXPECTED_CODE="1"
 test "links given by name: skipped the same way, exit code 0, the list is not changed"
 
 # what the message proposes works
-COMMAND='cd "${WORK}/a" && gitz add "doc" | grep "added"; kind a :doc/readme.txt'
-EXPECTED_STDOUT="added, staged encrypted: doc/readme.txt
+COMMAND='cd "${WORK}/a" && gitz add "doc" | grep "^added to"; git add gitz.sh doc; kind a :doc/readme.txt'
+EXPECTED_STDOUT="added to gitz.sh: doc/readme.txt
 lines"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"

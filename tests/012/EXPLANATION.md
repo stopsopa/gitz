@@ -27,4 +27,4 @@ Then **through gitz** (`GITZ_EVENT_ADD="/bin/bash shell/GITZ_EVENT_ADD.sh"`):
   ignore files there, as they are written in `IGNORE_FILES` (relative paths). It finds none
   and creates none: run `gitz add` where the ignore files are, or put a `cd` into the script
 - a broken ignore file: the script ends with 1, so `gitz add` ends with 1; the file is still
-  added and staged encrypted
+  on the list

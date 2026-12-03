@@ -36,7 +36,7 @@ new_repo a
   mkdir -p secrets
   head -c 70000 /dev/urandom > secrets/cert.bin
   gitz init > /dev/null
-  gitz add .env secrets/cert.bin > /dev/null
+  gitz add .env secrets/cert.bin > /dev/null && git add gitz.sh .env secrets/cert.bin
   git commit -q -m "secrets" 2> /dev/null
   git push -q -u origin main 2> /dev/null
 ) || fail "setup of repository a failed"
@@ -96,7 +96,7 @@ test "init with the key: the listed files are decrypted, git status is clean"
   cd "${WORK}/a"
   printf 'A=1\nB=2\nC=from-a\n' > .env
   printf 'new-secret\n' > secrets/new.txt
-  gitz add secrets/new.txt > /dev/null
+  gitz add secrets/new.txt > /dev/null && git add gitz.sh secrets/new.txt
   git commit -q -am "from a" 2> /dev/null
   git push -q 2> /dev/null
 ) || fail "push from a failed"

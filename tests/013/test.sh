@@ -165,16 +165,16 @@ GITZ_SSH_KEY="${KEY2}"
 GITZ_EVENT_ADD=
 EEE
 
-COMMAND='cd "${WORK}/k" && echo "5" > five.txt && gitz add five.txt | grep -E "found|added"; [[ "$(keys_of k :five.txt)" == "${FP2}" ]] && echo "encrypted for key2"; echo "6" >> five.txt && git add five.txt && git commit -q -m "five" 2>&1 | grep -c "committed encrypted"; [[ "$(keys_of k HEAD:five.txt)" == "${FP2}" ]] && echo "git add used key2 too"; git status --short && echo "clean"'
+COMMAND='cd "${WORK}/k" && echo "5" > five.txt && gitz add five.txt | grep -E "found|^added to"; git add gitz.sh five.txt; [[ "$(keys_of k :five.txt)" == "${FP2}" ]] && echo "encrypted for key2"; echo "6" >> five.txt && git add five.txt && git commit -q -m "five" 2>&1 | grep -c "committed encrypted"; [[ "$(keys_of k HEAD:five.txt)" == "${FP2}" ]] && echo "git add used key2 too"; git status --short && echo "clean"'
 EXPECTED_STDOUT="${WORK}/k/.git/.env found and imported: GITZ_SSH_KEY, GITZ_EVENT_ADD
-added, staged encrypted: five.txt
+added to gitz.sh: five.txt
 encrypted for key2
 1
 git add used key2 too
 clean"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "GITZ_SSH_KEY in .git/.env: gitz add, and the filter and the hook which git starts, all use the key of this repository"
+test "GITZ_SSH_KEY in .git/.env: gitz, and the filter and the hook which git starts, all use the key of this repository"
 
 COMMAND='cd "${WORK}/k" && gitz --env nonsense 2>&1'
 EXPECTED_STDOUT="gitz error: --env takes nothing or 'export': gitz --env, gitz --env export"

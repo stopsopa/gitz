@@ -179,11 +179,11 @@ test "gitz add from a subdirectory: the script looks for the ignore files there 
 printf '# gitz\n' >> "${WORK}/a/.dockerignore"
 printf 'l\n' > "${WORK}/a/last.txt"
 
-COMMAND='cd "${WORK}/a" && gitz add last.txt > "${WORK}/out.txt" 2>&1; echo "exit code: ${?}"; grep -c "^stderr: .*has >1< lines ># gitz<" "${WORK}/out.txt"; kind a :last.txt; grep -c "last.txt" .prettierignore'
+COMMAND='cd "${WORK}/a" && gitz add last.txt > "${WORK}/out.txt" 2>&1; echo "exit code: ${?}"; grep -c "^stderr: .*has >1< lines ># gitz<" "${WORK}/out.txt"; grep -c "last.txt" gitz.sh; grep -c "last.txt" .prettierignore'
 EXPECTED_STDOUT="exit code: 1
 1
-lines
+1
 0"
 EXPECTED_STDERR=""
 EXPECTED_CODE="1"
-test "a broken ignore file: the script ends with 1, gitz add ends with 1, the file stays added and encrypted, no ignore file was changed"
+test "a broken ignore file: the script ends with 1, gitz add ends with 1, the file stays on the list, no ignore file was changed"

@@ -75,11 +75,11 @@ test "init again changes nothing; what it wrote into .git"
 # a file, a directory (every file below it, without what git ignores), a path with spaces
 COMMAND='cd "${WORK}/a" && gitz add .env secrets "dir with space/f i le.txt"'
 EXPECTED_STDOUT=".git/info/attributes updated (\"* filter=gitz\" and the listed files)
-added, staged encrypted: .env
-added, staged encrypted: secrets/cert.bin
-added, staged encrypted: secrets/token.txt
-added, staged encrypted: dir with space/f i le.txt
-gitz.sh is staged too. Next: git commit"
+added to gitz.sh: .env
+added to gitz.sh: secrets/cert.bin
+added to gitz.sh: secrets/token.txt
+added to gitz.sh: dir with space/f i le.txt
+nothing was staged, that is yours to do: git add gitz.sh and the added files (git encrypts a listed file when it is staged)"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
 test "add: a file, a directory, a path with spaces"
@@ -111,6 +111,26 @@ gitz error: gitz.sh itself can't be on the list: it has to be readable without a
 EXPECTED_STDERR=""
 EXPECTED_CODE="1"
 test "add refuses: an ignored file, a missing file, a file outside of the repository, gitz.sh"
+
+# gitz add changed only gitz.sh: what is staged is the decision of the user
+COMMAND='cd "${WORK}/a" && git status --short | grep -v "^?? "; echo "staged: $(git diff --cached --name-only | wc -l | tr -d " ")"; kind a :.env; kind a :gitz.sh'
+EXPECTED_STDOUT="staged: 0
+missing
+missing"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "gitz add stages nothing: neither the added files nor gitz.sh"
+
+# the user stages: git encrypts the listed files on the way in (a directory works like always)
+COMMAND='cd "${WORK}/a" && git add gitz.sh .env secrets "dir with space" && git status --short | grep -v "^?? "'
+EXPECTED_STDOUT="A  .env
+A  \"dir with space/f i le.txt\"
+A  gitz.sh
+A  secrets/cert.bin
+A  secrets/token.txt"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "git add of gitz.sh and of the added files (the ignored file of that directory stays out)"
 
 # staged: text is encrypted line by line, binary as a blob, for the key of GITZ_SSH_KEY
 COMMAND='kind a :.env; kind a :secrets/token.txt; kind a :secrets/cert.bin; kind a ":dir with space/f i le.txt"; kind a :gitz.sh; [[ "$(keys_of a :.env)" == "${FP1}" ]] && echo "key1"; [[ "$(keys_of a :secrets/cert.bin)" == "${FP1}" ]] && echo "key1"'

@@ -3,7 +3,8 @@
  * There is one event:
  *
  *   GITZ_EVENT_ADD      after "gitz add" really changed gitz.sh: new paths were written to
- *                       the list (and the files were staged encrypted). Never otherwise.
+ *                       the list. Never otherwise. (Nothing is staged by gitz add: the
+ *                       files are on the list, what git has of them is not changed yet.)
  *
  *     export GITZ_EVENT_ADD="/bin/bash path/to/script.sh"
  *
@@ -36,7 +37,7 @@
  *     of two lines printed to different streams comes first can't be guaranteed.
  *   - ITS EXIT CODE IS THE EXIT CODE OF "gitz add". A command which fails makes "gitz add"
  *     fail with the same code, but the event runs AFTER the work: the files are already on the
- *     list and staged, nothing is taken back. (Killed by a signal: 128 + the signal.)
+ *     list, nothing is taken back. (Killed by a signal: 128 + the signal.)
  *   - a command which doesn't read its stdin is fine: the list is just not read
  */
 use std::io::{BufRead, BufReader, Read, Write};

@@ -12,7 +12,7 @@ export GITZ_EVENT_ADD="/bin/bash path/to/script.sh"
 
 - Not defined: gitz does nothing about it, no process, no output.
 - The value is a command line. gitz runs it **in the directory `gitz add` was run in** and gives it **the paths of the files which were added on its stdin, one path in each line**, relative to the root of the repository (a directory given to `gitz add` arrives as its files). Stdin and not arguments: arguments have a size limit of the operating system, a list on stdin has none (tested with 3000 files).
-- Only when `gitz add` really changed `gitz.sh` (new paths written to the list, the files staged): not when nothing was new, not when `gitz add` failed and the list was put back. Files which were already on the list are not in it.
+- Only when `gitz add` really changed `gitz.sh` (new paths written to the list): not when nothing was new, not when `gitz add` failed and the list was put back. Files which were already on the list are not in it.
 - Everything the command prints is shown in a frame, every line marked with its stream:
 
   ```
@@ -22,9 +22,16 @@ export GITZ_EVENT_ADD="/bin/bash path/to/script.sh"
   ==== GITZ_EVENT_ADD="/bin/bash path/to/script.sh" === end ===
   ```
 
-- **The exit code of the command is the exit code of `gitz add`.** The files stay added and staged: the event runs after the work.
+- **The exit code of the command is the exit code of `gitz add`.** The files stay on the list: the event runs after the work.
 - `GITZ_EVENT=ADD` and `GITZ_ROOT=<root of the repository>` are set for the command. A command which doesn't read its stdin works too.
 - **An example command: `shell/GITZ_EVENT_ADD.sh`.** It writes every added path to the ignore files of other tools which exist (`.prettierignore`, `.npmignore`, `.dockerignore`, `.eslintignore`), between two `# gitz` lines when the file has them, else at its end; a path which is already there is not added.
+
+**`gitz add` and `gitz remove` change only `gitz.sh`: they stage nothing any more.** What goes into a commit is the decision of the user, like with every other change.
+
+- Before, `gitz add` staged the added files (encrypted) and `gitz.sh`, and `gitz remove` staged the files plain. Now both print `nothing was staged, that is yours to do: git add gitz.sh and the added files`. A listed file is encrypted when git stages it (`git add`, `git commit -a`): that is the work of the filter, as before.
+- A file which git already tracks gets a new modification time (its content is not touched), so `git status` shows it as modified and a plain `git add` stages it the new way. Without it git would not look at an unchanged file again.
+- Nothing can slip through in between: a commit with the new `gitz.sh` and a listed file still plain, or missing, is stopped by `pre-commit`, as before.
+- `gitz rekey` still stages (it rewrites the staged versions, that is what it is for), and `gitz init` in a clone still decrypts the working files.
 
 **An env file for one repository: `.git/.env`, else `.env`.**
 

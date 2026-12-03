@@ -189,12 +189,22 @@ It creates `gitz.sh` (the list, empty) and ties this clone to gitz, everything i
 ([what gitz writes](#what-gitz-writes)). Then:
 
 ```sh
-gitz add .env secrets/        # a file, a directory (every file below it)
+gitz add .env secrets/        # a file, a directory (every file below it): written to gitz.sh
+git add gitz.sh .env secrets/ # your decision what is staged: git encrypts the listed files here
 git commit -m "secrets"       # gitz: committed encrypted: .env, secrets/cert.bin, secrets/token.txt
 git push                      # gitz: pushed encrypted: ...
 ```
 
-`gitz add` puts the files on the list and stages them encrypted, together with `gitz.sh`.
+**`gitz add` changes only `gitz.sh`. It stages nothing**: what goes into a commit, and when,
+stays your decision, like with every other change in the repository. A listed file is
+encrypted at the moment git stages it (`git add`, `git commit -a`), by the filter.
+
+A file which git already tracks shows up in `git status` as modified right after `gitz add`
+(its content is not touched, only its modification time: without that git would not look at
+it again, and `git add` of it would do nothing). Staged, it is stored encrypted.
+
+Nothing can slip through between the two steps: a commit which has the new `gitz.sh` but a
+listed file still plain, or not at all, is stopped by the `pre-commit` hook.
 Check both ends:
 
 ```sh
@@ -265,8 +275,9 @@ GITZ_LIST=(
   the repository it prints the `gitz add "<real path>"` which encrypts it
 
 ```sh
-gitz add <file or directory>...      # on the list, staged encrypted
-gitz remove <file>...                # off the list, staged plain
+gitz add <file or directory>...      # on the list
+gitz remove <file>...                # off the list
+git add gitz.sh <the files>          # both only change gitz.sh: staging is yours to do
 ```
 
 It can be edited by hand too, with one rule which gitz enforces: **a file which is stored
@@ -405,8 +416,8 @@ Two more things to know:
 | Command | |
 |---|---|
 | `gitz init` | once in every clone. Creates `gitz.sh` when there is none (from the template), defines the filter, writes the attributes, installs the hooks. In a clone which came with `gitz.sh`: decrypts the listed files. Safe to run again |
-| `gitz add <file or directory>...` | on the list, staged encrypted (and `gitz.sh`). A directory: every file below it as its own line, ignored files are skipped. A symbolic link is skipped and that is said (git stores only the link, there is nothing to encrypt). All or nothing. Then the command of [`GITZ_EVENT_ADD`](#gitz_event_add), when it is defined |
-| `gitz remove <file>...` | off the list, staged plain |
+| `gitz add <file or directory>...` | puts the files on the list: **only `gitz.sh` is changed, nothing is staged** (`git add gitz.sh <files>` is yours to do; git encrypts a listed file when it is staged). A directory: every file below it as its own line, ignored files are skipped. A symbolic link is skipped and that is said (git stores only the link, there is nothing to encrypt). A file git already tracks gets a new modification time, so `git status` shows it. Then the command of [`GITZ_EVENT_ADD`](#gitz_event_add), when it is defined |
+| `gitz remove <file>...` | takes the files off the list: only `gitz.sh` is changed, nothing is staged. Staged afterwards, a file is stored plain from that commit on (the older commits keep the encrypted versions) |
 | `gitz status` | the setup, then every listed file on four levels (working directory, staged, last commit, remote) with the key it is encrypted for. Exit code 1 when something is wrong |
 | `gitz verify [<commit or range>...]` | exit code 1 when a listed file is stored plain. No key needed |
 | `gitz rekey <new key> [--rewrap-only]` | every listed file staged for the new key |
@@ -524,7 +535,7 @@ replaced, and once more after. A local build (`gitz dev`) refuses to update.
 ```sh
 /bin/bash compile.sh          # bin/<arch>/gitz  (clones the encryption library to __linked/encrypt)
 /bin/bash tests/test.sh       # cargo test + tests/001 ... 010, each explained in tests/NNN/EXPLANATION.md
-/bin/bash example/auto.sh     # the guide example/SUMMARY.md as one script, 30 checked steps
+/bin/bash example/auto.sh     # the guide example/SUMMARY.md as one script, 31 checked steps
 ```
 
 The tests use two real repositories (a working one and its remote) and a private ssh-agent
@@ -592,9 +603,10 @@ line is always exactly one path: a path on the list of gitz can't contain a new 
 
 ## When it runs
 
-Only after `gitz add` **really changed `gitz.sh`**: new paths were written to the list and
-the files were staged encrypted. Not when every given file was already on the list, and not
-when `gitz add` failed (`gitz.sh` is then put back as it was).
+Only after `gitz add` **really changed `gitz.sh`**: new paths were written to the list. Not
+when every given file was already on the list, and not when `gitz add` failed (`gitz.sh` is
+then put back as it was). `gitz add` stages nothing, so at that moment the files are on the
+list and git has not been given them yet.
 
 ## Its output and its exit code
 
@@ -602,8 +614,8 @@ when `gitz add` failed (`gitz.sh` is then put back as it was).
   `stdout: ` or `stderr: `. The whole frame goes to the stdout of gitz. Lines of one stream
   keep their order; which of two lines of different streams comes first is not guaranteed
 - **the exit code of the command is the exit code of `gitz add`.** When it is not 0, gitz
-  says so on stderr. The event runs after the work: the files stay added and staged, nothing
-  is taken back
+  says so on stderr. The event runs after the work: the files stay on the list, nothing is
+  taken back
 - the value is a command line, as you would type it: a program and its arguments, quotes
   work (`"/bin/bash \"${HOME}/my scripts/added.sh\" --notify"`)
 

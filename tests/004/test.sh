@@ -36,7 +36,7 @@ new_repo a
   mkdir -p secrets
   printf 'token\n' > secrets/token.txt
   gitz init > /dev/null
-  gitz add .env secrets/token.txt > /dev/null
+  gitz add .env secrets/token.txt > /dev/null && git add gitz.sh .env secrets/token.txt
   git commit -q -m "secrets" 2> /dev/null
   git push -q -u origin main 2> /dev/null
 ) || fail "setup of repository a failed"
@@ -145,26 +145,33 @@ EXPECTED_CODE="0"
 test "the same for git commit -a: no commit"
 
 # the way which is allowed: gitz remove
-COMMAND='cd "${WORK}/a" && cp "${WORK}/gitz.sh.good" gitz.sh && gitz remove secrets/token.txt && kind a :secrets/token.txt && git commit -q -m "token plain" 2>&1; kind a HEAD:secrets/token.txt; stored a HEAD:secrets/token.txt; grep -c token.txt gitz.sh'
-EXPECTED_STDOUT="removed from the list, staged PLAIN: secrets/token.txt
-gitz.sh is staged too. The next commit stores these files plain (the older commits keep the encrypted versions).
+COMMAND='cd "${WORK}/a" && cp "${WORK}/gitz.sh.good" gitz.sh && gitz remove secrets/token.txt && kind a :secrets/token.txt && git status --short && git add gitz.sh secrets/token.txt && kind a :secrets/token.txt && git commit -q -m "token plain" 2>&1; kind a HEAD:secrets/token.txt; stored a HEAD:secrets/token.txt; grep -c token.txt gitz.sh'
+EXPECTED_STDOUT=".git/info/attributes updated (\"* filter=gitz\" and the listed files)
+removed from gitz.sh: secrets/token.txt
+nothing was staged, that is yours to do: git add gitz.sh and the removed files (git stores them PLAIN from that commit on, the older commits keep the encrypted versions)
+lines
+ M gitz.sh
+ M secrets/token.txt
 plain
 plain
 token changed
 0"
 EXPECTED_STDERR=""
 EXPECTED_CODE="1"
-test "gitz remove: the file is taken off the list and stored plain"
+test "gitz remove: only gitz.sh is changed, the staged version stays encrypted; git add then stores the file plain"
 
 # and back: the history keeps the plain version, add says so
-COMMAND='cd "${WORK}/a" && gitz add secrets/token.txt | has "added, staged encrypted: secrets/token.txt" "warning: already committed PLAIN before, and it stays in the history of git: secrets/token.txt"; kind a :secrets/token.txt; git commit -q -m "token encrypted again" 2>&1'
-EXPECTED_STDOUT="added, staged encrypted: secrets/token.txt
+COMMAND='cd "${WORK}/a" && gitz add secrets/token.txt | has "added to gitz.sh: secrets/token.txt" "warning: already committed PLAIN before, and it stays in the history of git: secrets/token.txt"; kind a :secrets/token.txt; git status --short; git add gitz.sh secrets/token.txt && kind a :secrets/token.txt; git commit -q -m "token encrypted again" 2>&1'
+EXPECTED_STDOUT="added to gitz.sh: secrets/token.txt
 warning: already committed PLAIN before, and it stays in the history of git: secrets/token.txt
+plain
+ M gitz.sh
+ M secrets/token.txt
 lines
 gitz: committed encrypted: secrets/token.txt"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "gitz add of a file which is in the history plain: encrypted from now on, with a warning"
+test "gitz add of a file which git already has plain: a warning, git status shows it as modified, git add stages it encrypted"
 
 # ---------- a listed file is renamed ----------
 
@@ -192,9 +199,10 @@ EXPECTED_STDERR=""
 EXPECTED_CODE="0"
 test "renamed file: git commit is stopped, no commit is made"
 
-COMMAND='cd "${WORK}/a" && gitz add secrets/renamed.txt > /dev/null && gitz remove secrets/token.txt && git commit -q -m "rename" 2>&1 && kind a HEAD:secrets/renamed.txt && cat secrets/renamed.txt && git status --short && echo "clean"'
-EXPECTED_STDOUT="removed from the list (the file doesn't exist): secrets/token.txt
-gitz.sh is staged too. The next commit stores these files plain (the older commits keep the encrypted versions).
+COMMAND='cd "${WORK}/a" && gitz add secrets/renamed.txt > /dev/null && gitz remove secrets/token.txt && git add gitz.sh secrets/renamed.txt && git commit -q -m "rename" 2>&1 && kind a HEAD:secrets/renamed.txt && cat secrets/renamed.txt && git status --short && echo "clean"'
+EXPECTED_STDOUT=".git/info/attributes updated (\"* filter=gitz\" and the listed files)
+removed from gitz.sh (the file doesn't exist): secrets/token.txt
+nothing was staged, that is yours to do: git add gitz.sh and the removed files (git stores them PLAIN from that commit on, the older commits keep the encrypted versions)
 gitz: committed encrypted: secrets/renamed.txt
 lines
 token changed

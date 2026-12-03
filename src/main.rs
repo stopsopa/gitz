@@ -160,12 +160,15 @@ In a git repository:
                         In a clone which came with gitz.sh: decrypts the listed files.
                         Nothing outside of this repository is changed.
   gitz add <file or directory>...
-                        puts the files on the list and stages them encrypted (and gitz.sh).
+                        puts the files on the list. Only gitz.sh is changed, NOTHING IS STAGED:
+                        "git add gitz.sh <files>" is yours to do (git encrypts a listed file
+                        when it is staged).
                         A directory: every file below it, each as its own line (files ignored
                         by git are skipped). Does "gitz init" first when it was not done.
                         {event} defined: that command of yours is run at the end,
                         see https://github.com/stopsopa/gitz#gitz_event_add
-  gitz remove <file>... takes the files off the list and stages them plain
+  gitz remove <file>... takes the files off the list. Only gitz.sh is changed, nothing is
+                        staged; staged afterwards a file is stored plain from that commit on
   gitz status           is everything set up (gitz.sh, the key, the ssh-agent, filters, hooks),
                         then every listed file: plain or encrypted in the working directory,
                         staged, in the last commit and on the remote, and for which key.

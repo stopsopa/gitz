@@ -36,7 +36,7 @@ new_repo a
   mkdir -p secrets
   head -c 500 /dev/urandom > secrets/cert.bin
   gitz init > /dev/null
-  gitz add .env secrets/cert.bin > /dev/null
+  gitz add .env secrets/cert.bin > /dev/null && git add gitz.sh .env secrets/cert.bin
   git commit -q -m "secrets" 2> /dev/null
   git push -q -u origin main 2> /dev/null
 ) || fail "setup of repository a failed"

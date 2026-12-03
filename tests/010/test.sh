@@ -31,11 +31,11 @@ source "${_DIR}/../_lib.sh"
 # tmp/auto.log.
 COMMAND='/bin/bash "${_ROOT}/example/auto.sh" > "${WORK}/auto.log" 2>&1; echo "exit code: ${?}"; grep -c "^=========================== step " "${WORK}/auto.log"; grep "steps passed" "${WORK}/auto.log" | tr -s " "; grep "auto.sh error" "${WORK}/auto.log"'
 EXPECTED_STDOUT="exit code: 0
-30
- all 30 steps passed"
+31
+ all 31 steps passed"
 EXPECTED_STDERR=""
 EXPECTED_CODE="1"
-test "example/auto.sh: all 30 steps pass"
+test "example/auto.sh: all 31 steps pass"
 
 COMMAND='ssh-add -l 2>&1'
 EXPECTED_STDOUT="The agent has no identities."
