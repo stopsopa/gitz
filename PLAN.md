@@ -61,7 +61,7 @@ GITZ_LIST=(
 
 - not defined: every command fails, except `gitz init`, `gitz verify`, `--help`, `--version`
 - key not loaded in the agent: clear message with the `ssh-add` to run
-- `--help` shows them in a table: default / defined value / final value (like gits)
+- `--help` shows a block for each: default / defined in the shell / used by gitz (not a table: unreadable in a terminal)
 
 ## 4. Commands
 

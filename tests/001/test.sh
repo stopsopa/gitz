@@ -30,7 +30,7 @@ EXPECTED_STDERR=""
 EXPECTED_CODE="0"
 test "--version"
 
-COMMAND='gitz --help | has "gitz init" "gitz add <file or directory>..." "gitz remove <file>..." "gitz status" "gitz verify" "gitz rekey <new key>" "gitz --update" "variable" "defined in this shell" "used by gitz" "GITZ_SSH_KEY" "SSH_AUTH_SOCK"'
+COMMAND='gitz --help | has "gitz init" "gitz add <file or directory>..." "gitz remove <file>..." "gitz status" "gitz verify" "gitz rekey <new key>" "gitz --update" "GITZ_SSH_KEY:" "SSH_AUTH_SOCK:" "GITZ_EVENT_ADD:" "    default       : >" "    shell         : >" "    used by gitz  : >" "---|" "defined in this shell  "'
 EXPECTED_STDOUT="gitz init
 gitz add <file or directory>...
 gitz remove <file>...
@@ -38,21 +38,31 @@ gitz status
 gitz verify
 gitz rekey <new key>
 gitz --update
-variable
-defined in this shell
-used by gitz
-GITZ_SSH_KEY
-SSH_AUTH_SOCK"
+GITZ_SSH_KEY:
+SSH_AUTH_SOCK:
+GITZ_EVENT_ADD:
+    default       : >
+    shell         : >
+    used by gitz  : >"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "--help: commands and the table of env vars"
+test "--help: commands, and one block for each env var (no table)"
 
-# the table: default | defined in this shell | used by gitz
-COMMAND='GITZ_CONFIRM=false gitz --help | grep "^  GITZ_CONFIRM .*|" | tr -s " "'
-EXPECTED_STDOUT=" GITZ_CONFIRM | true | false | false"
+# the block of one variable: its description, then default / shell / used by gitz
+# (the line length: with no variable defined, a value from the shell may be as long as it wants)
+COMMAND='GITZ_CONFIRM=false gitz --help | grep -A 4 "^GITZ_CONFIRM:"; GITZ_CONFIRM= gitz --help | grep -A 4 "^GITZ_CONFIRM:" | tail -n 3; GITZ_SSH_KEY= GITZ_TEMPLATE= SSH_AUTH_SOCK= GITZ_CHECK_RESTART= gitz --help | awk "length > 100" | wc -l | tr -d " "'
+EXPECTED_STDOUT="GITZ_CONFIRM:
+  false: gitz --update doesn't ask before replacing the binary
+    default       : >true<
+    shell         : >false<
+    used by gitz  : >false<
+    default       : >true<
+    shell         : ><
+    used by gitz  : >true<
+0"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "--help: a defined variable is shown next to its default"
+test "--help: a variable defined in the shell, the same one not defined; no line of the help is longer than 100 characters"
 
 COMMAND='gitz | has "gitz init"'
 EXPECTED_STDOUT="gitz init"

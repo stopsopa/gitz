@@ -34,6 +34,11 @@
 #       add without init, special characters in file names
 # 009   gitz --update against releases in a local directory (slow)
 # 010   example/auto.sh: the whole guide of the example as one script
+# 011   GITZ_EVENT_ADD: a command of the user run after gitz add (frame, paths on stdin, exit code)
+# 012   shell/GITZ_EVENT_ADD.sh: the example command, which writes added paths to ignore files
+# 013   the env file .git/.env of a repository wins over the shell; gitz --env
+# 014   the env file .env (when there is no .git/.env; not when git tracks it)
+# 015   symbolic links in gitz add: skipped, and said
 #
 
 REVERSE="$(printf '\033[7m')"
@@ -97,6 +102,21 @@ echo "${REVERSE}tests/009/test.sh${RESET}"
 
 echo "${REVERSE}tests/010/test.sh${RESET}"
 /bin/bash "${_DIR}/010/test.sh"
+
+echo "${REVERSE}tests/011/test.sh${RESET}"
+/bin/bash "${_DIR}/011/test.sh"
+
+echo "${REVERSE}tests/012/test.sh${RESET}"
+/bin/bash "${_DIR}/012/test.sh"
+
+echo "${REVERSE}tests/013/test.sh${RESET}"
+/bin/bash "${_DIR}/013/test.sh"
+
+echo "${REVERSE}tests/014/test.sh${RESET}"
+/bin/bash "${_DIR}/014/test.sh"
+
+echo "${REVERSE}tests/015/test.sh${RESET}"
+/bin/bash "${_DIR}/015/test.sh"
 
 cat <<EEE
 

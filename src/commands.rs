@@ -229,6 +229,39 @@ fn read_config(repo: &Repo) -> Result<String, String> {
     fs::read_to_string(&file).map_err(|e| format!("can't read >{}<: {e}", file.display()))
 }
 
+/**
+ * A symbolic link is never put on the list: git stores the link itself (the path it points
+ * to), not the file behind it, and git runs no filter on a link, so there is nothing gitz
+ * could encrypt. The link is skipped and that is said, with what it points to.
+ * path: relative to the root of the repository. true: it is a link (and the line was printed).
+ */
+fn skipped_link(repo: &Repo, path: &str) -> bool {
+    let file = repo.root.join(path);
+    if !fs::symlink_metadata(&file).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        return false;
+    }
+    let target = fs::read_link(&file).map(|t| t.display().to_string()).unwrap_or_else(|_| "?".to_string());
+    // where it leads: inside of this repository (then those files can be added themselves) or not
+    let root = fs::canonicalize(&repo.root).unwrap_or_else(|_| repo.root.clone());
+    let hint = match fs::canonicalize(&file) {
+        Ok(real) => match real.strip_prefix(&root) {
+            Ok(inside) if !inside.as_os_str().is_empty() => {
+                format!("\n    to encrypt what it points to: gitz add \"{}\"   (from the root of the repository)", inside.display())
+            }
+            Ok(_) => String::new(),
+            Err(_) => "\n    it points outside of this repository: those files are not in this git, gitz can't encrypt them".to_string(),
+        },
+        Err(_) => "\n    it points to nothing which exists".to_string(),
+    };
+    println!(
+        "{}",
+        yellow_out(&format!(
+            "skipped, a symbolic link (-> {target}): {path}\n    git stores only the link, there is nothing to encrypt{hint}"
+        ))
+    );
+    true
+}
+
 // git add of the paths, also when git thinks they did not change (they go through the filter again)
 fn restage(repo: &Repo, paths: &[String]) -> Result<(), String> {
     let mut stdin = Vec::new();
@@ -267,17 +300,30 @@ pub fn add(args: &[String]) -> Result<i32, String> {
 
     // every argument -> files
     let mut found: Vec<String> = Vec::new();
+    let mut links = 0;
     for arg in args {
         let path = in_repo(&repo, &cwd, arg)?;
         let absolute = repo.root.join(&path);
-        if absolute.is_dir() {
+        // a symbolic link is never followed, whatever it points to: looked at before anything else
+        if skipped_link(&repo, &path) {
+            links += 1;
+        } else if absolute.is_dir() {
             // tracked + new files, without what git ignores
             let spec = if path.is_empty() { ".".to_string() } else { path.clone() };
-            let files = repo.names(&["--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", &spec])?;
-            let files: Vec<String> = files.into_iter().filter(|f| f != CONFIG && repo.root.join(f).is_file()).collect();
-            if files.is_empty() {
+            let entries = repo.names(&["--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", &spec])?;
+            let mut files = Vec::new();
+            let mut links_here = 0;
+            for entry in entries {
+                if skipped_link(&repo, &entry) {
+                    links_here += 1;
+                } else if entry != CONFIG && repo.root.join(&entry).is_file() {
+                    files.push(entry);
+                }
+            }
+            if files.is_empty() && links_here == 0 {
                 return Err(format!("directory >{arg}< has no files to add (ignored files are skipped)"));
             }
+            links += links_here;
             found.extend(files);
         } else if absolute.is_file() {
             if repo.ok(&["check-ignore", "-q", "--", &path]) && !repo.index()?.contains_key(&path) {
@@ -299,7 +345,7 @@ pub fn add(args: &[String]) -> Result<i32, String> {
         }
     }
     if new.is_empty() {
-        println!("nothing to add");
+        println!("nothing to add{}", if links > 0 { " (symbolic links are skipped)" } else { "" });
         return Ok(0);
     }
 
@@ -338,6 +384,20 @@ pub fn add(args: &[String]) -> Result<i32, String> {
                 join(&in_history)
             ))
         );
+    }
+
+    // the event of the user, when it is defined: its exit code is the exit code of "gitz add"
+    if let Some(code) = crate::events::add(&repo.root, &new)? {
+        if code != 0 {
+            eprintln!(
+                "{}",
+                crate::util::red(&format!(
+                    "gitz: the command of {} ended with exit code {code}: that is the exit code of gitz add (the files stay added and staged)",
+                    crate::events::ENV_ADD
+                ))
+            );
+        }
+        return Ok(code);
     }
     Ok(0)
 }

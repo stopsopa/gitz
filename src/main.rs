@@ -9,12 +9,16 @@
  *   filter.rs     called by git: clean, smudge, textconv, merge
  *   guard.rs      called by git (hooks) and by a person / CI: verify
  *   commands.rs   called by a person: init, add, remove, status, rekey
+ *   envfile.rs    .git/.env or .env of a repository: values which win over the shell
+ *   events.rs     GITZ_EVENT_ADD: a command of the user run after gitz add
  *   login.rs      gitz status: will the key be in the ssh-agent after a restart
  *   update.rs     gitz --update
  */
 mod commands;
 mod config;
 mod crypto;
+mod envfile;
+mod events;
 mod filter;
 mod guard;
 mod login;
@@ -33,7 +37,7 @@ struct Var {
     about: &'static str,
 }
 
-const VARS: [Var; 6] = [
+const VARS: [Var; 7] = [
     Var {
         name: crypto::ENV_KEY,
         default: "",
@@ -43,6 +47,11 @@ const VARS: [Var; 6] = [
         name: "SSH_AUTH_SOCK",
         default: "",
         about: "the ssh-agent which has that key loaded (set by the agent itself)",
+    },
+    Var {
+        name: events::ENV_ADD,
+        default: "",
+        about: "a command of yours which gitz add runs at its end. Not defined: nothing is run. Everything about it, with an example script: https://github.com/stopsopa/gitz#gitz_event_add",
     },
     Var {
         name: login::ENV_CHECK,
@@ -66,52 +75,58 @@ const VARS: [Var; 6] = [
     },
 ];
 
-// every env var gitz reads: its default, what is defined in this shell, what gitz will use
-fn vars_table() -> String {
-    let rows: Vec<[String; 4]> = VARS
-        .iter()
-        .map(|var| {
-            let defined = env(var.name);
-            let used = defined.clone().unwrap_or_else(|| var.default.to_string());
-            [
-                var.name.to_string(),
-                var.default.to_string(),
-                defined.unwrap_or_default(),
-                used,
-            ]
-        })
-        .collect();
-    let header = ["variable", "default", "defined in this shell", "used by gitz"];
-    let width = |i: usize| {
-        rows.iter()
-            .map(|r| r[i].chars().count())
-            .chain([header[i].chars().count()])
-            .max()
-            .unwrap_or(0)
-    };
-    let widths = [width(0), width(1), width(2), width(3)];
-    let row = |cells: [&str; 4]| {
-        let mut line = String::from(" ");
-        for (i, cell) in cells.iter().enumerate() {
-            line.push_str(&format!(" {cell:<w$} ", w = widths[i]));
-            if i < 3 {
-                line.push('|');
-            }
+// text broken into lines of at most `width` characters, at spaces
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > width {
+            lines.push(std::mem::take(&mut line));
         }
-        line.trim_end().to_string()
-    };
-    let mut out = vec![row(header)];
-    out.push(format!(
-        " {}",
-        widths.iter().map(|w| "-".repeat(w + 2)).collect::<Vec<_>>().join("|")
-    ));
-    for r in &rows {
-        out.push(row([&r[0], &r[1], &r[2], &r[3]]));
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
     }
-    out.push(String::new());
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
+}
+
+/**
+ * Every env var gitz reads, one block for each (no table: a table is as wide as its longest
+ * value, and in a terminal it wraps into something nobody can read):
+ *
+ *   GITZ_CONFIRM:
+ *     false: gitz --update doesn't ask before replacing the binary
+ *       default       : >true<
+ *       shell         : >false<
+ *       used by gitz  : >false<
+ *
+ * default: what gitz uses when nothing is defined. shell: what is defined in the shell gitz
+ * was started from. used by gitz: what this run really works with.
+ * Values are between > and <: an empty one (><) and spaces at its ends are visible.
+ */
+fn vars_list() -> String {
+    let mut out = Vec::new();
     for var in &VARS {
-        out.push(format!("  {:<w$}  {}", var.name, var.about, w = widths[0]));
+        // after envfile::load the environment already has the values of the env file on top
+        let used = env(var.name).unwrap_or_else(|| var.default.to_string());
+        out.push(format!("{}:", var.name));
+        for line in wrap(var.about, 84) {
+            out.push(format!("  {line}"));
+        }
+        out.push(format!("    default       : >{}<", var.default));
+        out.push(format!("    shell         : >{}<", envfile::shell_value(var.name).unwrap_or_default()));
+        // only when the env file of this repository defines the variable
+        if let Some(value) = envfile::file_value(var.name) {
+            out.push(format!("    env file      : >{value}<"));
+        }
+        out.push(format!("    used by gitz  : >{used}<"));
+        out.push(String::new());
     }
+    out.pop();
     out.join("\n")
 }
 
@@ -144,6 +159,8 @@ In a git repository:
                         puts the files on the list and stages them encrypted (and gitz.sh).
                         A directory: every file below it, each as its own line (files ignored
                         by git are skipped). Does "gitz init" first when it was not done.
+                        {event} defined: that command of yours is run at the end,
+                        see https://github.com/stopsopa/gitz#gitz_event_add
   gitz remove <file>... takes the files off the list and stages them plain
   gitz status           is everything set up (gitz.sh, the key, the ssh-agent, filters, hooks),
                         then every listed file: plain or encrypted in the working directory,
@@ -174,9 +191,18 @@ Called by git, not by you: gitz filter-process, clean, smudge, textconv, merge, 
 A misconfigured gitz ({key} not defined, the key not in the ssh-agent, a broken
 gitz.sh) stops git add, commit, checkout, pull and push in a repository which lists files.
 
-Environment variables:
+Environment variables (default: what gitz uses when nothing is defined, shell: what is
+defined in this shell, used by gitz: what this run works with; values are between > and <):
 
 {table}
+
+Env file of a repository: .git/.env, or when there is none .env (not when git tracks it),
+in the root of the repository. A variable of gitz defined there wins over the shell, also
+an empty one (switched off in that repository). It is then shown above as "env file".
+{envfile}
+  gitz --env            the variables of gitz which are defined, after the env file was
+                        applied, as NAME=value lines
+  gitz --env export     the same as "export NAME=value": eval "$(gitz --env export)"
 
 Encryption: format ssenc1 of https://github.com/stopsopa/encrypt (AES-256-CTR + HMAC-SHA-256,
 text line by line: an edit changes only the edited lines of the stored file).
@@ -184,7 +210,9 @@ text line by line: an edit changes only the edited lines of the stored file).
 https://github.com/stopsopa/gitz
 "#,
         key = crypto::ENV_KEY,
-        table = vars_table()
+        event = events::ENV_ADD,
+        table = vars_list(),
+        envfile = format!("Here: {}\n", envfile::describe())
     )
 }
 
@@ -193,6 +221,17 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
         print!("{}", help());
         return Ok(1);
     };
+    // Every command a person calls says first which env file changed its variables (nothing
+    // when there is none). Not the commands git calls (their stdout is data or belongs to
+    // git), not --env (its stdout is for eval), not --version (one exact line, also read by
+    // --update), not --help (it says it in its text).
+    if matches!(command.as_str(), "init" | "add" | "remove" | "status" | "rekey" | "verify" | "--update") {
+        if let Some(summary) = envfile::summary() {
+            println!("{summary}");
+        } else if let Some(refused) = &envfile::loaded().refused {
+            println!("{refused}");
+        }
+    }
     match command.as_str() {
         "--help" | "-h" | "help" => {
             print!("{}", help());
@@ -202,6 +241,7 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
             println!("{NAME} {VERSION}");
             Ok(0)
         }
+        "--env" => env_command(rest),
         "--update" => update::run_update(rest),
         "init" => commands::init(rest),
         "add" => commands::add(rest),
@@ -218,7 +258,70 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
     }
 }
 
+// a value as a shell reads it back unchanged
+fn shell_quote(value: &str) -> String {
+    let plain = !value.is_empty() && value.chars().all(|c| c.is_ascii_alphanumeric() || "_./:@%+=,-".contains(c));
+    if plain {
+        value.to_string()
+    } else {
+        format!("'{}'", value.replace('\'', "'\\''"))
+    }
+}
+
+/**
+ * gitz --env [export]: the variables of gitz which are defined, with the values gitz uses
+ * (the shell, and on top of it the env file of the repository). stdout has only the lines
+ * NAME=value (or "export NAME=value"): ready for eval. Where the values came from is said on
+ * stderr.
+ */
+fn env_command(args: &[String]) -> Result<i32, String> {
+    let export = match args {
+        [] => false,
+        [word] if word == "export" => true,
+        _ => return Err("--env takes nothing or 'export': gitz --env, gitz --env export".to_string()),
+    };
+    // stdout stays pure (it is for eval): where the values came from goes to stderr
+    eprintln!("# {}", envfile::describe());
+    for var in &VARS {
+        if !var.name.starts_with("GITZ_") {
+            continue;
+        }
+        if let Some(value) = env(var.name) {
+            println!("{}{}={}", if export { "export " } else { "" }, var.name, shell_quote(&value));
+        }
+    }
+    Ok(0)
+}
+
+/**
+ * "gitz status | head -n 1": head closes the pipe after one line, and the next println! of
+ * gitz would end the program with a panic and its long message. A reader which went away is
+ * not an error of gitz: it ends quietly, with the exit code a shell reports for a program
+ * stopped by a closed pipe (141 = 128 + SIGPIPE).
+ */
+fn quiet_on_closed_pipe() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let message = info
+            .payload()
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| info.payload().downcast_ref::<&str>().copied())
+            .unwrap_or("");
+        if message.starts_with("failed printing to std") && message.contains("Broken pipe") {
+            std::process::exit(141);
+        }
+        default(info);
+    }));
+}
+
 fn main() {
+    quiet_on_closed_pipe();
+
+    // the env file of the repository first: everything below already sees its values
+    let names: Vec<&str> = VARS.iter().map(|var| var.name).collect();
+    envfile::load(&names);
+
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match dispatch(&args) {
         Ok(code) => code,

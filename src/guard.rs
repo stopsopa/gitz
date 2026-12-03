@@ -222,6 +222,16 @@ fn pre_commit(repo: &Repo) -> Result<i32, String> {
         eprintln!("{}", green(&format!("gitz: committed encrypted: {}", join(&going))));
     }
 
+    // staged symbolic links: "<mode> <id> <stage>\t<path>", the mode of a link is 120000
+    let links: HashSet<String> = repo
+        .names(&["ls-files", "-s", "-z"])
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|entry| entry.split_once('\t').map(|(meta, path)| (meta.to_string(), path.to_string())))
+        .filter(|(meta, _)| meta.starts_with("120000 "))
+        .map(|(_, path)| path)
+        .collect();
+
     // a new file next to listed ones: gitz can't know whether it is a secret too
     let listed: HashSet<&String> = report.listed.iter().collect();
     let directories: HashSet<&str> = report
@@ -235,6 +245,8 @@ fn pre_commit(repo: &Repo) -> Result<i32, String> {
         .into_iter()
         .filter(|path| !listed.contains(path))
         .filter(|path| path.rsplit_once('/').is_some_and(|(dir, _)| directories.contains(dir)))
+        // a symbolic link can't be encrypted (git stores only the path it points to): no warning
+        .filter(|path| !links.contains(path))
         .collect();
     if !new.is_empty() {
         eprintln!(

@@ -51,7 +51,8 @@ Every step of this page can be tried by hand in a throwaway directory:
 6. [Is it really encrypted: status, verify](#6-is-it-really-encrypted-status-verify)
 7. [Another key: rekey](#7-another-key-rekey)
 8. [What stops what](#8-what-stops-what)
-9. Reference: [commands](#commands), [environment variables](#environment-variables), [what gitz writes](#what-gitz-writes), [update](#update), [development](#development)
+9. Reference: [commands](#commands), [environment variables](#environment-variables), [env file of a repository](#env-file-of-a-repository-gitenv-env), [what gitz writes](#what-gitz-writes), [update](#update), [development](#development)
+10. [GITZ_EVENT_ADD](#gitz_event_add): your own command after `gitz add`
 
 ## 1. Install
 
@@ -258,6 +259,10 @@ GITZ_LIST=(
   gitz runs in every git command of every clone; a committed file which is executed there
   would run any code on the machine of everybody who pulls.)
 - `gitz.sh` itself is never encrypted
+- **a symbolic link is never listed.** git stores the link itself (the path it points to) and
+  runs no filter on it, so there is nothing to encrypt. `gitz add` skips every link it meets,
+  also one given by name, and says so with what it points to; when the target is inside of
+  the repository it prints the `gitz add "<real path>"` which encrypts it
 
 ```sh
 gitz add <file or directory>...      # on the list, staged encrypted
@@ -400,11 +405,12 @@ Two more things to know:
 | Command | |
 |---|---|
 | `gitz init` | once in every clone. Creates `gitz.sh` when there is none (from the template), defines the filter, writes the attributes, installs the hooks. In a clone which came with `gitz.sh`: decrypts the listed files. Safe to run again |
-| `gitz add <file or directory>...` | on the list, staged encrypted (and `gitz.sh`). A directory: every file below it as its own line, ignored files are skipped. All or nothing |
+| `gitz add <file or directory>...` | on the list, staged encrypted (and `gitz.sh`). A directory: every file below it as its own line, ignored files are skipped. A symbolic link is skipped and that is said (git stores only the link, there is nothing to encrypt). All or nothing. Then the command of [`GITZ_EVENT_ADD`](#gitz_event_add), when it is defined |
 | `gitz remove <file>...` | off the list, staged plain |
 | `gitz status` | the setup, then every listed file on four levels (working directory, staged, last commit, remote) with the key it is encrypted for. Exit code 1 when something is wrong |
 | `gitz verify [<commit or range>...]` | exit code 1 when a listed file is stored plain. No key needed |
 | `gitz rekey <new key> [--rewrap-only]` | every listed file staged for the new key |
+| `gitz --env [export]` | the variables of gitz which are defined, as `NAME=value` lines (`export NAME=value`), after the [env file](#env-file-of-a-repository-gitenv-env) was applied |
 | `gitz --help`, `--version` | |
 | `gitz --update [<tag> \| --check]` | see [update](#update) |
 
@@ -412,12 +418,14 @@ Called by git, not by you: `gitz filter-process`, `clean`, `smudge`, `textconv`,
 
 ### Environment variables
 
-`gitz --help` shows them in a table: the default, what is defined in this shell, what gitz uses.
+`gitz --help` shows a block for each of them: what it is for, then `default`, `shell` (what is
+defined in this shell) and `used by gitz`, the values between `>` and `<`.
 
 | Variable | Default | |
 |---|---|---|
 | `GITZ_SSH_KEY` | | **required.** Which key of the ssh-agent: the path of its private key file, of its public key file (`*.pub`), or its fingerprint `SHA256:...` ([the key](#the-key)). Without it everything fails except `gitz init`, `gitz verify`, `--help`, `--version` |
 | `SSH_AUTH_SOCK` | | the ssh-agent which has that key loaded |
+| `GITZ_EVENT_ADD` | | a command of yours which `gitz add` runs at its end. Not defined: nothing is run. See [GITZ_EVENT_ADD](#gitz_event_add) |
 | `GITZ_CHECK_RESTART` | `true` | `false`: `gitz status` doesn't check whether the key comes back after a restart |
 | `GITZ_TEMPLATE` | `https://raw.githubusercontent.com/stopsopa/gitz/main/gitz.template.sh` | `gitz init`: where the template of `gitz.sh` comes from, an url or a local file |
 | `GITZ_RELEASES` | `https://github.com/stopsopa/gitz/releases` | `gitz --update`: an url or a local directory |
@@ -426,6 +434,49 @@ Called by git, not by you: `gitz filter-process`, `clean`, `smudge`, `textconv`,
 A git client which is not started from your shell (an editor, a GUI) sees these variables only
 when they are in its environment too. Without them it can't commit in a repository which lists
 files: the filter stops it.
+
+### Env file of a repository: .git/.env, .env
+
+What is exported in the shell (`~/.zshrc`, `~/.bashrc`) is for every repository. A file in
+one repository can **override** it there, or switch it off:
+
+```sh
+# <repository>/.git/.env
+GITZ_SSH_KEY="~/.ssh/key_of_this_project"
+GITZ_EVENT_ADD=                                # empty: not defined in this repository
+```
+
+- gitz looks for **`.git/.env`** first, and when there is none for **`.env`**, both in the
+  root of the repository (also when gitz is run in a subdirectory; outside of a repository:
+  `.env` of the current directory). The first one which exists is read, the other one is
+  not looked at. None: gitz carries on with the shell, and says nothing
+- **what the file defines wins over the shell**, also an empty value. Only the variables
+  gitz reads are taken (the table above), everything else in the file is ignored: the `.env`
+  of a project is normally full of other things
+- it is read at every start of gitz, also the ones git makes: a `GITZ_SSH_KEY` in the file is
+  the key the filter uses on `git add` and `git pull`
+- the format: `NAME=value`, `export` in front is allowed, `#` comments, values in `"double"`
+  or `'single'` quotes. **Nothing is expanded** (`${HOME}` stays as it is: no shell reads the
+  file); a `~/` at the beginning of a path is understood by gitz
+- **every command says in its first line which file was imported**:
+  `/path/.git/.env found and imported: GITZ_SSH_KEY, GITZ_EVENT_ADD`. (Not `gitz --env`, see
+  below, and not `gitz --version`.) A file with nothing of gitz in it is not mentioned
+- **a `.env` which git tracks is NOT read**, and that is said. A file which comes with a
+  clone must not be able to define `GITZ_EVENT_ADD`, a command which gitz would then run on
+  your machine. `.git/.env` is never cloned and never pushed: it has no such rule, and it is
+  the better place
+
+`gitz --help` shows for each variable `default`, `shell`, `env file` (when the file defines
+it) and `used by gitz`.
+
+```sh
+gitz --env               # NAME=value of every variable of gitz which is defined, as gitz uses it
+gitz --env export        # the same as "export NAME=value"
+eval "$(gitz --env export)"      # this shell now has what gitz uses in this repository
+```
+
+stdout of `gitz --env` has only those lines, so it is safe to `eval`. Which file the values
+came from is said on stderr (`# /path/.git/.env found and imported: ...`).
 
 ### What gitz writes
 
@@ -478,3 +529,106 @@ checksum commands ready to copy (`bash/release_notes.sh`, preview:
 `xx "release notes preview" v0.1.0`).
 
 The plan this was built from: [PLAN.md](PLAN.md).
+
+# GITZ_EVENT_ADD
+
+A command of yours which `gitz add` runs at its end, with the list of the files it just
+added. **Not defined: gitz does nothing about it, nothing at all**: no process, no output.
+
+For every repository, in `~/.zshrc` or `~/.bashrc`:
+
+```sh
+export GITZ_EVENT_ADD="/bin/bash ${HOME}/.gitz/GITZ_EVENT_ADD.sh"
+```
+
+For one repository only, or to switch it off there, in its
+[`.git/.env`](#env-file-of-a-repository-gitenv-env) (it wins over the shell):
+
+```sh
+GITZ_EVENT_ADD="/bin/bash shell/GITZ_EVENT_ADD.sh"
+```
+
+Then:
+
+```sh
+gitz add .env secrets/
+# ... what gitz add prints ...
+# ==== GITZ_EVENT_ADD="/bin/bash /Users/you/.gitz/GITZ_EVENT_ADD.sh" === start ===
+# stdout: .prettierignore found, paths go between the two lines '# gitz'
+# stdout: .prettierignore ADD .env
+# stderr: a warning of the script
+# ==== GITZ_EVENT_ADD="/bin/bash /Users/you/.gitz/GITZ_EVENT_ADD.sh" === end ===
+```
+
+which is this call, in the directory `gitz add` was run in:
+
+```sh
+printf '.env\nsecrets/cert.bin\nsecrets/token.txt\n' | /bin/bash /Users/you/.gitz/GITZ_EVENT_ADD.sh
+```
+
+## What the command gets
+
+| | |
+|---|---|
+| stdin | the paths of the files which were added, **one path in each line** |
+| the paths | relative to the root of the repository, exactly as written in `gitz.sh`, without `./` at the beginning. A directory given to `gitz add` arrives as its files. A file which was already on the list is not among them |
+| working directory | the directory `gitz add` was run in. The value is run as it is written: a relative path in it (`../tools/added.sh`) is relative to that directory |
+| `GITZ_ROOT` | the root of the repository (what the paths are relative to) |
+| `GITZ_EVENT` | `ADD` |
+| arguments | only the ones written in the value. gitz adds none |
+
+Stdin and not arguments: the arguments of a program have a size limit of the operating
+system (about 1 MiB on macOS, together with the environment), a list on stdin has none. One
+line is always exactly one path: a path on the list of gitz can't contain a new line.
+
+## When it runs
+
+Only after `gitz add` **really changed `gitz.sh`**: new paths were written to the list and
+the files were staged encrypted. Not when every given file was already on the list, and not
+when `gitz add` failed (`gitz.sh` is then put back as it was).
+
+## Its output and its exit code
+
+- everything the command prints is shown in the frame while it runs, every line marked
+  `stdout: ` or `stderr: `. The whole frame goes to the stdout of gitz. Lines of one stream
+  keep their order; which of two lines of different streams comes first is not guaranteed
+- **the exit code of the command is the exit code of `gitz add`.** When it is not 0, gitz
+  says so on stderr. The event runs after the work: the files stay added and staged, nothing
+  is taken back
+- the value is a command line, as you would type it: a program and its arguments, quotes
+  work (`"/bin/bash \"${HOME}/my scripts/added.sh\" --notify"`)
+
+## An example: shell/GITZ_EVENT_ADD.sh
+
+[shell/GITZ_EVENT_ADD.sh](https://github.com/stopsopa/gitz/blob/main/shell/GITZ_EVENT_ADD.sh)
+writes every added path also to the ignore files of other tools (`.prettierignore`,
+`.npmignore`, `.dockerignore`, `.eslintignore`: the list `IGNORE_FILES` at its top), so a
+formatter doesn't reformat a secret and a package doesn't ship it.
+
+```sh
+mkdir -p ~/.gitz
+curl -fL -o ~/.gitz/GITZ_EVENT_ADD.sh https://raw.githubusercontent.com/stopsopa/gitz/main/shell/GITZ_EVENT_ADD.sh
+```
+
+- it reads the paths from stdin one by one, and for each of them goes through `IGNORE_FILES`
+- a file of the list which doesn't exist is skipped (never created): one line for each file
+  says whether it was found
+- a path which is not in a file yet is added, with a line `<file> ADD <path>`
+- where: **between the two lines `# gitz`** when the file has them, else at the end of the
+  file. Exactly two such lines or none: one, or three and more, is an error (exit code 1)
+  before anything is changed
+- the files are looked for from the directory `gitz add` was run in, as they are written:
+  run `gitz add` where the ignore files are, or put a `cd` at the top of the script
+
+The smallest command, to start your own from:
+
+```sh
+# added.sh: called by gitz after "gitz add", the added files on stdin, one path in each line
+COUNT="0"
+while IFS= read -r FILE; do
+  COUNT="$((COUNT + 1))"
+  echo "  ${FILE}"
+done
+echo "gitz added ${COUNT} file(s), root of the repository: ${GITZ_ROOT}"
+# exit 1     # would make "gitz add" end with exit code 1
+```

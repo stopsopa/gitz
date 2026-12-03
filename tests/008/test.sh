@@ -69,8 +69,14 @@ test "the old hook can still stop the commit"
 
 # ---------- the hook without gitz ----------
 
-# PATH without the directory of the binary: what a machine without gitz installed has
-PATH_WITHOUT="$(echo "${PATH}" | tr ':' '\n' | grep -v "^$(dirname "${BIN}")$" | tr '\n' ':')"
+# PATH without every directory which has a gitz in it (the compiled one, and one which may be
+# installed on this machine, e.g. ~/.gitz): what a machine without gitz installed has
+PATH_WITHOUT=""
+while IFS= read -r PATH_DIR; do
+  if [[ -n "${PATH_DIR}" && ! -e "${PATH_DIR}/gitz" ]]; then
+    PATH_WITHOUT="${PATH_WITHOUT}${PATH_DIR}:"
+  fi
+done <<< "$(echo "${PATH}" | tr ':' '\n')"
 
 COMMAND='cd "${WORK}/a" && PATH="${PATH_WITHOUT}" git -c filter.gitz.process= -c filter.gitz.clean=cat -c filter.gitz.required=false commit -q -m "x" 2>&1 | has "gitz hook pre-commit: command >gitz< not found in PATH"; git log --format=%s -1'
 EXPECTED_STDOUT="gitz hook pre-commit: command >gitz< not found in PATH

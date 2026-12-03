@@ -2,8 +2,9 @@
 
 No encryption happens here. The test checks the outer shell of the program:
 
-- `gitz --version`, `gitz --help` (the commands and the table of env vars: default / defined
-  in this shell / used by gitz), no arguments (help, exit code 1), an unknown command,
+- `gitz --version`, `gitz --help` (the commands, and one block for each env var: its
+  description, then `default` / `shell` / `used by gitz` with the values between `>` and
+  `<`; no table, no line longer than 100 characters), no arguments (help, exit code 1), an unknown command,
   a directory which is not a git repository
 - the rule of the plan: **without `GITZ_SSH_KEY` every command fails, except `gitz init`,
   `gitz verify`, `--help`, `--version`**. So `init` and `verify` are expected to work,

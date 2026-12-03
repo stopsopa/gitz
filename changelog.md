@@ -2,9 +2,66 @@
 
 Each release has its own `## vX.Y.Z` section. The release workflow copies the section matching the pushed tag to the top of the GitHub release page (`bash/release_notes.sh`), so add the section before running `tag.sh` (`xx publish`). To see the page before releasing: `xx "release notes preview" vX.Y.Z`.
 
+## v0.0.4
+
+**The first event: `GITZ_EVENT_ADD`**, a command of yours which `gitz add` runs at its end. Everything about it: [README, GITZ_EVENT_ADD](https://github.com/stopsopa/gitz#gitz_event_add).
+
+```sh
+export GITZ_EVENT_ADD="/bin/bash path/to/script.sh"
+```
+
+- Not defined: gitz does nothing about it, no process, no output.
+- The value is a command line. gitz runs it **in the directory `gitz add` was run in** and gives it **the paths of the files which were added on its stdin, one path in each line**, relative to the root of the repository (a directory given to `gitz add` arrives as its files). Stdin and not arguments: arguments have a size limit of the operating system, a list on stdin has none (tested with 3000 files).
+- Only when `gitz add` really changed `gitz.sh` (new paths written to the list, the files staged): not when nothing was new, not when `gitz add` failed and the list was put back. Files which were already on the list are not in it.
+- Everything the command prints is shown in a frame, every line marked with its stream:
+
+  ```
+  ==== GITZ_EVENT_ADD="/bin/bash path/to/script.sh" === start ===
+  stdout: ...
+  stderr: ...
+  ==== GITZ_EVENT_ADD="/bin/bash path/to/script.sh" === end ===
+  ```
+
+- **The exit code of the command is the exit code of `gitz add`.** The files stay added and staged: the event runs after the work.
+- `GITZ_EVENT=ADD` and `GITZ_ROOT=<root of the repository>` are set for the command. A command which doesn't read its stdin works too.
+- **An example command: `shell/GITZ_EVENT_ADD.sh`.** It writes every added path to the ignore files of other tools which exist (`.prettierignore`, `.npmignore`, `.dockerignore`, `.eslintignore`), between two `# gitz` lines when the file has them, else at its end; a path which is already there is not added.
+
+**An env file for one repository: `.git/.env`, else `.env`.**
+
+- gitz looks for `.git/.env`, and when there is none for `.env`, in the root of the repository (outside of a repository: `.env` of the current directory). The first one which exists is read.
+- **What it defines wins over the shell**, for the variables gitz reads (everything else in the file is ignored). An empty value switches a variable off in that repository. So a `GITZ_SSH_KEY` or a `GITZ_EVENT_ADD` exported for every repository can be different in one of them, also for the filter and the hooks which git starts.
+- Every command says in its first line which file was imported: `/path/.git/.env found and imported: GITZ_SSH_KEY`. No file: nothing is said, gitz carries on.
+- **A `.env` which git tracks is not read**, and that is said: a file which comes with a clone must not be able to define a command which gitz runs. `.git/.env` is never cloned.
+- `gitz --help` shows `env file` between `shell` and `used by gitz` for a variable the file defines.
+
+**`gitz --env`, `gitz --env export`**: the variables of gitz which are defined, with the values gitz uses after the env file was applied, as `NAME=value` (`export NAME=value`) lines. stdout has only those lines (`eval "$(gitz --env export)"`), where they came from is on stderr.
+
+**Symbolic links in `gitz add`** are skipped, and that is said: `skipped, a symbolic link (-> ../doc): dir/doc`, with the reason (git stores only the link and runs no filter on it, there is nothing to encrypt) and where it leads: the `gitz add "<real path>"` for a target inside of the repository, or that it is outside, or that it doesn't exist. Before, a link to a directory was skipped without a word and a link to a file ended in a misleading error. `pre-commit` no longer warns about links as "plain files next to encrypted ones".
+
+**`gitz --help`: the env vars are not a table any more.** A table is as wide as its longest value and wraps into something unreadable in a terminal. Now one block for each variable: its name, what it is for (wrapped), then `default`, `shell` and `used by gitz`, each value between `>` and `<`. No line of the help is longer than 100 characters.
+
+**`gitz status | head -n 1`** (any command whose reader closes the pipe) ends quietly, not with a panic message.
+
+Two instructions for an AI agent, to do the same in other programs: `REFORMAT.md` (the layout of the env vars in `--help`) and `ENV_VARS.md` (the env file and `--env`).
+
+## v0.0.3
+
+**`gitz status`: will the key be in the ssh-agent again after a restart.** A key loaded with `ssh-add` lives in the memory of the agent, and the agent starts empty after every login. A new line after the `ssh-agent` line says what will bring the key back:
+
+- **macOS**: `ok` (green) or `no` (red) for "the passphrase of this key is in the Keychain".
+  - The Keychain items of ssh are not visible to the `security` command, so gitz asks `ssh-add` itself: it starts a throwaway ssh-agent on its own socket, lets `/usr/bin/ssh-add --apple-load-keychain` load into it, looks at what arrived and stops it. The agent of the user is not touched. It takes about a second.
+  - `no`: the command which stores the passphrase, `/usr/bin/ssh-add --apple-use-keychain "<private key>"`.
+  - It works also when `GITZ_SSH_KEY` is only a fingerprint: the check gives the path of the stored key.
+  - A key without a passphrase has nothing to store, and is said to be so (read from the part of the private key file which is not encrypted).
+- **Linux**: `??`, gitz says that it can't check it (nothing common records which keys an agent gets after a login), with the ways to do it: a line in `~/.profile`, the program `keychain`, the key wallet of the desktop. It notes when the agent of the session is GNOME Keyring.
+- **Both**: whether a startup file of the shell (`~/.zprofile`, `~/.zshrc`, `~/.zlogin`, `~/.bash_profile`, `~/.bashrc`, `~/.profile`) runs `ssh-add` at all, with the line to add.
+- The line **never changes the exit code** of `gitz status`: it is about the next restart, not about what works now.
+- **New env var `GITZ_CHECK_RESTART`** (default `true`): `false` switches the line off. It is in the table of `gitz --help`. The tests and `example/auto.sh` use it, so they never read the Keychain of whoever runs them.
+- README, "The key": how to make the key come back after a restart, on macOS and on Linux.
+
 ## v0.0.2
 
-**`gitz status` shows how the clone is connected with git** (not committed yet: the staged changes in `src/commands.rs`, `src/repo.rs`, `src/guard.rs`):
+**`gitz status` shows how the clone is connected with git:**
 
 - A new part between the health lines and the list of files, read from the disk and from git at that moment, nothing summarized:
   - which `gitz` git starts (the first one in `PATH`)
@@ -16,10 +73,9 @@ Each release has its own `## vX.Y.Z` section. The release workflow copies the se
   - anything of gitz in the global or system git config (normally nothing)
 - A setting which is missing or has another value is named with the value it should have, and `gitz status` ends with exit code 1. `gitz init` repairs it.
 - The part says that `gitz init` writes all of it (once in every clone, right after `git clone`) and that `gitz.sh` is the source of truth.
-- **`gitz status`: will the key be in the ssh-agent after a restart.** macOS: `ok` / `no` for "the passphrase of this key is in the Keychain" (checked by loading the keys of the Keychain into a throwaway ssh-agent, the agent of the user is not touched), with the commands to store it (`/usr/bin/ssh-add --apple-use-keychain <key>`) and to load it at login. Linux: says that it can't be checked, with the ways to do it. Both: whether a startup file of the shell runs `ssh-add`. It never changes the exit code; `GITZ_CHECK_RESTART=false` switches it off.
 - **`pre-commit` stops every commit when the filter is not set up any more** (`.git/info/attributes` deleted, or the filter removed from `.git/config`), and says `gitz init`. Before, it only said that a listed file is stored plain and advised `git add --renormalize`, which does nothing while the filter is off.
 
-Already committed after `v0.0.1`:
+Also in this release:
 
 - **`GITZ_SSH_KEY` can be the path of the private key file**, next to the path of the public key file and the fingerprint. It only names the key: the ssh-agent signs, the private key file is never used to sign and its passphrase is never needed (only its public part is read: from the `.pub` next to it, else from the part of the file which is not encrypted). The same for `gitz rekey <new key>`.
 - GitHub actions of the workflow moved to versions which run on Node 24.
