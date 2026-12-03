@@ -22,6 +22,8 @@ case ${_SHELL} in
     ;;
 esac
 
+# the test library (function "test"), then the shared setup of the tests of this project
+source "${_DIR}/../../bash/test.sh" "${0}"
 source "${_DIR}/../_lib.sh"
 
 COMMAND='gitz --version'

@@ -8,6 +8,8 @@ When a repository has no `.git/.env`, gitz reads `.env` in its root. The test ex
   GITZ_EVENT_ADD` and runs the command of the file; from a subdirectory the `.env` of the
   root is the one
 - `gitz --env` lists only the variables of gitz, nothing else of that file
+- `gitz --help` has for every variable a line named `.env` between `shell` and
+  `used by gitz`
 - **the format**: values in double or single quotes, a comment after a value without
   quotes, and nothing is expanded (`${NOT_EXPANDED}` stays as it is): gitz reads the file,
   no shell does

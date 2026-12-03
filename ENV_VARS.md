@@ -129,20 +129,27 @@ The program must not change its configuration silently.
 - a short paragraph: where the env file is looked for, that it wins over the shell, that an
   empty value switches a variable off, and the line "Here: ..." with what was found in the
   directory the help was called in
-- in the list of variables, a variable which the file defines gets one more value line,
-  `env file`, between `shell` and `used by tool` (the layout of that list is described in
-  `REFORMAT.md`: one block for each variable, not a table):
+- in the list of variables, when an env file was found, **every** variable gets one more
+  value line between `shell` and `used by tool`, **named after the file which was found**:
+  `.git/.env` or `.env` (the layout of that list is described in `REFORMAT.md`: one block for
+  each variable, not a table; the exact format wanted is in the section
+  [--help page](#--help-page) at the end of this document):
 
   ```text
   TOOL_HOOK:
     a command the tool runs after ...
       default       : ><
       shell         : >/bin/bash /Users/you/hook.sh<
-      env file      : >/bin/bash project-hook.sh<
+      .git/.env     : >/bin/bash project-hook.sh<
       used by tool  : >/bin/bash project-hook.sh<
   ```
 
-  `shell` is what the shell had **before** the file was applied.
+  - the label is padded like the other three, so the colons stay under each other
+    (`.env          :`)
+  - the value is what the file defines for that variable; `><` when the file doesn't define
+    it (or defines it empty)
+  - `shell` is what the shell had **before** the file was applied
+  - no env file found (or a tracked `.env` which was refused): no such line, in no block
 
 ## 2. `--env`
 
@@ -219,7 +226,8 @@ eval "$(tool --env export)"
    }
    ```
 
-5. `--help`: the paragraph, the "Here: ..." line, and the `env file` value line.
+5. `--help`: the paragraph, the "Here: ..." line, and in every block the value line named
+   after the file which was found (`.git/.env` or `.env`), see [--help page](#--help-page).
 6. When the program prints long output which people pipe into `head`, check that a closed
    pipe doesn't end it with a panic message (`println!` panics on a broken pipe): the tests
    below pipe into `head -n 1`.
@@ -242,7 +250,9 @@ variable of the program in the test (the role of `~/.zshrc`), then write `.git/.
 - the same from a subdirectory of the repository
 - `--env`: stdout is exactly the expected lines, stderr is exactly the `# ...` line;
   `--env export` and `eval` of it gives the value back
-- `--help` shows `shell`, `env file`, `used by` for that variable, and the "Here: ..." line
+- `--help` shows `shell`, `.git/.env`, `used by` for that variable, the line `.git/.env` (with
+  `><`) also for a variable the file doesn't define, and the "Here: ..." line; without an env
+  file no block has such a line
 - other commands start with the line; `--version` is still one line
 - `.git/.env` **and** `.env` both exist: only `.git/.env` counts, nothing is taken from `.env`
 - an empty value in the file switches the variable of the shell off
@@ -255,6 +265,7 @@ variable of the program in the test (the role of `~/.zshrc`), then write `.git/.
 - `.env` with the variable among other things of a project: imported, said in the first line,
   wins over the shell; the same from a subdirectory
 - `--env` lists only the variables of the program, nothing else of that file
+- `--help` has the line named `.env` in every block
 - the format: double quotes, single quotes, a comment after a value, nothing expanded
 - a `.env` with nothing of the program in it: no line at the commands, the shell is used,
   `--env` says on stderr that the file was found

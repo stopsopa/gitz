@@ -22,6 +22,8 @@ case ${_SHELL} in
     ;;
 esac
 
+# the test library (function "test"), then the shared setup of the tests of this project
+source "${_DIR}/../../bash/test.sh" "${0}"
 source "${_DIR}/../_lib.sh"
 
 # name of the binary of this platform in a release, the same names as in src/update.rs

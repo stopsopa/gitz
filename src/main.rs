@@ -106,6 +106,8 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
  *
  * default: what gitz uses when nothing is defined. shell: what is defined in the shell gitz
  * was started from. used by gitz: what this run really works with.
+ * When an env file was found, one more line between shell and used by gitz, named after the
+ * file: ".git/.env     : >...<" or ".env          : >...<".
  * Values are between > and <: an empty one (><) and spaces at its ends are visible.
  */
 fn vars_list() -> String {
@@ -119,9 +121,11 @@ fn vars_list() -> String {
         }
         out.push(format!("    default       : >{}<", var.default));
         out.push(format!("    shell         : >{}<", envfile::shell_value(var.name).unwrap_or_default()));
-        // only when the env file of this repository defines the variable
-        if let Some(value) = envfile::file_value(var.name) {
-            out.push(format!("    env file      : >{value}<"));
+        // An env file was found (.git/.env or .env): every variable gets a line with the name
+        // of that file and what the file defines for it (><: the file doesn't define it, or
+        // defines it empty)
+        if let Some(label) = envfile::loaded().label {
+            out.push(format!("    {label:<13} : >{}<", envfile::file_value(var.name).unwrap_or_default()));
         }
         out.push(format!("    used by gitz  : >{used}<"));
         out.push(String::new());
@@ -198,7 +202,8 @@ defined in this shell, used by gitz: what this run works with; values are betwee
 
 Env file of a repository: .git/.env, or when there is none .env (not when git tracks it),
 in the root of the repository. A variable of gitz defined there wins over the shell, also
-an empty one (switched off in that repository). It is then shown above as "env file".
+an empty one (switched off in that repository). When such a file is found, every variable
+above has a line named after it (.git/.env or .env) between "shell" and "used by gitz".
 {envfile}
   gitz --env            the variables of gitz which are defined, after the env file was
                         applied, as NAME=value lines

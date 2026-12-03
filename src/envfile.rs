@@ -35,6 +35,8 @@ use crate::util::run;
 pub struct Loaded {
     // the file which was read
     pub file: Option<PathBuf>,
+    // how that file is called in --help: ".git/.env" or ".env"
+    pub label: Option<&'static str>,
     // name -> value, of the variables of gitz found in it (in the order of the file)
     pub values: Vec<(String, String)>,
     // name -> what the shell had before the file was applied (None: not defined there)
@@ -48,6 +50,7 @@ static LOADED: OnceLock<Loaded> = OnceLock::new();
 pub fn loaded() -> &'static Loaded {
     LOADED.get_or_init(|| Loaded {
         file: None,
+        label: None,
         values: Vec::new(),
         shell: HashMap::new(),
         refused: None,
@@ -153,6 +156,7 @@ fn tracked(root: &Path, name: &str) -> bool {
 pub fn load(names: &[&str]) {
     let mut loaded = Loaded {
         file: None,
+        label: None,
         values: Vec::new(),
         shell: HashMap::new(),
         refused: None,
@@ -162,13 +166,13 @@ pub fn load(names: &[&str]) {
         return;
     };
 
-    let candidates: Vec<(PathBuf, Option<PathBuf>)> = match repository(&cwd) {
-        // (the file, the root when git has to be asked whether it tracks the file)
-        Some((root, git_dir)) => vec![(git_dir.join(".env"), None), (root.join(".env"), Some(root))],
-        None => vec![(cwd.join(".env"), None)],
+    let candidates: Vec<(PathBuf, Option<PathBuf>, &'static str)> = match repository(&cwd) {
+        // (the file, the root when git has to be asked whether it tracks the file, its name in --help)
+        Some((root, git_dir)) => vec![(git_dir.join(".env"), None, ".git/.env"), (root.join(".env"), Some(root), ".env")],
+        None => vec![(cwd.join(".env"), None, ".env")],
     };
 
-    for (file, root) in candidates {
+    for (file, root, label) in candidates {
         let Ok(text) = fs::read_to_string(&file) else { continue };
         let values = parse(&text, names);
         // the first file which exists is the one, also when nothing in it is for gitz
@@ -187,6 +191,7 @@ pub fn load(names: &[&str]) {
             std::env::set_var(name, value);
         }
         loaded.file = Some(file);
+        loaded.label = Some(label);
         loaded.values = values;
         break;
     }

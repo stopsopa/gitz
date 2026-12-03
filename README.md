@@ -466,8 +466,17 @@ GITZ_EVENT_ADD=                                # empty: not defined in this repo
   your machine. `.git/.env` is never cloned and never pushed: it has no such rule, and it is
   the better place
 
-`gitz --help` shows for each variable `default`, `shell`, `env file` (when the file defines
-it) and `used by gitz`.
+When an env file is found, `gitz --help` has one more line for every variable, named after
+the file (`.git/.env` or `.env`), between `shell` and `used by gitz`:
+
+```text
+GITZ_CONFIRM:
+  false: gitz --update doesn't ask before replacing the binary
+    default       : >true<
+    shell         : ><
+    .git/.env     : >false<
+    used by gitz  : >false<
+```
 
 ```sh
 gitz --env               # NAME=value of every variable of gitz which is defined, as gitz uses it

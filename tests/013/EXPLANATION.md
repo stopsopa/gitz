@@ -14,7 +14,9 @@ that file defines **wins over the shell**. The test exports `GITZ_EVENT_ADD` in 
 - **`gitz --env`**: stdout has only `NAME=value` lines (with `export` in front for
   `gitz --env export`), the values gitz really uses, ready for `eval`; which file they came
   from is on stderr
-- `gitz --help` shows `shell`, `env file` and `used by gitz` for that variable; `gitz status`
+- `gitz --help` shows `shell`, `.git/.env` and `used by gitz` for that variable (and the
+  line `.git/.env` for every other variable too, empty when the file doesn't define it;
+  without an env file no variable has such a line); `gitz status`
   and `gitz verify` start with the line about the env file; `gitz --version` stays one line
 - **both `.git/.env` and `.env` exist**: `.git/.env` is the first one, nothing is taken from
   `.env`

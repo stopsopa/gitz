@@ -22,6 +22,8 @@ case ${_SHELL} in
     ;;
 esac
 
+# the test library (function "test"), then the shared setup of the tests of this project
+source "${_DIR}/../../bash/test.sh" "${0}"
 source "${_DIR}/../_lib.sh"
 
 key_load 1
@@ -94,12 +96,25 @@ test "--env export: ready for eval, the shell then has what gitz uses"
 COMMAND='cd "${WORK}/a" && gitz --help | sed -n "/^GITZ_EVENT_ADD:/,/used by gitz/p" | tail -n 4; gitz --help | grep "^Here: "'
 EXPECTED_STDOUT="    default       : ><
     shell         : >/bin/bash ${WORK}/from-shell.sh<
-    env file      : >/bin/bash ${WORK}/from-file.sh<
+    .git/.env     : >/bin/bash ${WORK}/from-file.sh<
     used by gitz  : >/bin/bash ${WORK}/from-file.sh<
 Here: ${WORK}/a/.git/.env found and imported: GITZ_EVENT_ADD"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "--help: shell / env file / used by gitz for that variable, and which env file is used here"
+test "--help: shell / .git/.env / used by gitz for that variable, and which env file is used here"
+
+# every variable has the line of the file when a file was found, also the ones the file doesn't define
+COMMAND='cd "${WORK}/a" && gitz --help | sed -n "/^GITZ_CONFIRM:/,/used by gitz/p" | tail -n 4; gitz --help | grep -c "^    .git/.env     : >"; gitz --help | grep -c "^[A-Z_]*:$"; cd "${WORK}" && GIT_CEILING_DIRECTORIES="${WORK}" gitz --help | grep -c "\.env  *: >"'
+EXPECTED_STDOUT="    default       : >true<
+    shell         : ><
+    .git/.env     : ><
+    used by gitz  : >true<
+7
+7
+0"
+EXPECTED_STDERR=""
+EXPECTED_CODE="1"
+test "--help: with an env file every variable has the line .git/.env (empty when the file doesn't define it); without an env file no variable has it"
 
 # every command a person calls starts with the line; --version is one exact line (gitz --update reads it)
 COMMAND='cd "${WORK}/a" && gitz status | head -n 1; gitz verify | head -n 1; gitz --version'

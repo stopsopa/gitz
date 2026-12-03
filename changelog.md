@@ -32,7 +32,7 @@ export GITZ_EVENT_ADD="/bin/bash path/to/script.sh"
 - **What it defines wins over the shell**, for the variables gitz reads (everything else in the file is ignored). An empty value switches a variable off in that repository. So a `GITZ_SSH_KEY` or a `GITZ_EVENT_ADD` exported for every repository can be different in one of them, also for the filter and the hooks which git starts.
 - Every command says in its first line which file was imported: `/path/.git/.env found and imported: GITZ_SSH_KEY`. No file: nothing is said, gitz carries on.
 - **A `.env` which git tracks is not read**, and that is said: a file which comes with a clone must not be able to define a command which gitz runs. `.git/.env` is never cloned.
-- `gitz --help` shows `env file` between `shell` and `used by gitz` for a variable the file defines.
+- When an env file is found, `gitz --help` has for every variable one more line, named after the file (`.git/.env     : >...<` or `.env          : >...<`), between `shell` and `used by gitz`.
 
 **`gitz --env`, `gitz --env export`**: the variables of gitz which are defined, with the values gitz uses after the env file was applied, as `NAME=value` (`export NAME=value`) lines. stdout has only those lines (`eval "$(gitz --env export)"`), where they came from is on stderr.
 

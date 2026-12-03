@@ -22,6 +22,8 @@ case ${_SHELL} in
     ;;
 esac
 
+# the test library (function "test"), then the shared setup of the tests of this project
+source "${_DIR}/../../bash/test.sh" "${0}"
 source "${_DIR}/../_lib.sh"
 
 key_load 1
@@ -66,6 +68,17 @@ GITZ_TEMPLATE=${_ROOT}/gitz.template.sh
 EXPECTED_STDERR="# ${WORK}/a/.env found and imported: GITZ_EVENT_ADD"
 EXPECTED_CODE="0"
 test "--env: only the variables of gitz (nothing else of that .env), where they came from on stderr"
+
+COMMAND='cd "${WORK}/a" && gitz --help | sed -n "/^GITZ_EVENT_ADD:/,/used by gitz/p" | tail -n 4; gitz --help | sed -n "/^GITZ_CONFIRM:/,/used by gitz/p" | tail -n 2'
+EXPECTED_STDOUT="    default       : ><
+    shell         : >/bin/bash ${WORK}/from-shell.sh<
+    .env          : >/bin/bash ${WORK}/from-file.sh<
+    used by gitz  : >/bin/bash ${WORK}/from-file.sh<
+    .env          : ><
+    used by gitz  : >true<"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "--help: every variable has a line named .env between shell and used by gitz"
 
 # quotes, a comment after a value, no expansion: the file is read by gitz, not by a shell
 cat <<'EEE' > "${WORK}/a/.env"

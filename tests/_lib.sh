@@ -1,10 +1,12 @@
 #
 # Shared setup of all tests of gitz. Every check of a test goes through function "test" of the
-# library bash/test.sh (this file sources it); this file only prepares the place where the
-# commands run and gives a few helpers to use inside of COMMAND.
+# library bash/test.sh; this file only prepares the place where the commands run and gives a
+# few helpers to use inside of COMMAND.
 #
-# Source it at the top of every tests/NNN/test.sh, after defining _DIR (directory of the test):
+# Every tests/NNN/test.sh sources both, after defining _DIR (directory of the test), the
+# library first:
 #
+#   source "${_DIR}/../../bash/test.sh" "${0}"
 #   source "${_DIR}/../_lib.sh"
 #
 #   COMMAND='cd "${WORK}/a" && gitz status 2>&1 | has "3 file(s) listed"'
@@ -117,8 +119,11 @@ function gitz {
 
 # ---------- two keys and a private ssh-agent ----------
 
-ssh-keygen -q -t ed25519 -N "" -C "gitz-test-key1" -f "${WORK}/keys/key1" || fail "ssh-keygen failed"
-ssh-keygen -q -t ed25519 -N "" -C "gitz-test-key2" -f "${WORK}/keys/key2" || fail "ssh-keygen failed"
+# "< /dev/null": when the key file is already there (two runs of the same test at the same time,
+# one removed tmp/ and the other one created the keys) ssh-keygen asks "Overwrite (y/n)?" and
+# would wait for an answer forever: without stdin it fails, and the test says why
+ssh-keygen -q -t ed25519 -N "" -C "gitz-test-key1" -f "${WORK}/keys/key1" < /dev/null || fail "ssh-keygen failed for >${WORK}/keys/key1< (is the same test running a second time right now?)"
+ssh-keygen -q -t ed25519 -N "" -C "gitz-test-key2" -f "${WORK}/keys/key2" < /dev/null || fail "ssh-keygen failed for >${WORK}/keys/key2< (is the same test running a second time right now?)"
 
 KEY1="${WORK}/keys/key1.pub"
 KEY2="${WORK}/keys/key2.pub"
@@ -221,9 +226,12 @@ function new_repo {
 
 set -o pipefail
 
-source "${_ROOT}/bash/test.sh" "${0}"
+if [[ "$(type -t test_result)" != "function" ]]; then
+  fail "the test library is not loaded: source \"\${_DIR}/../../bash/test.sh\" \"\${0}\" has to be in the test, in front of the line which sources _lib.sh"
+fi
 
-# the summary of bash/test.sh, and the private agent never stays behind
+# the summary of bash/test.sh, and the private agent never stays behind (this replaces the EXIT
+# trap which bash/test.sh set, and calls its test_result)
 function gitz_test_exit {
   local CODE="${?}"
   agent_stop
