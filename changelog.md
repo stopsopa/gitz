@@ -24,7 +24,7 @@ export GITZ_EVENT_ADD="/bin/bash path/to/script.sh"
 
 - **The exit code of the command is the exit code of `gitz add`.** The files stay on the list: the event runs after the work.
 - `GITZ_EVENT=ADD` and `GITZ_ROOT=<root of the repository>` are set for the command. A command which doesn't read its stdin works too.
-- **An example command: `shell/GITZ_EVENT_ADD.sh`.** It writes every added path to the ignore files of other tools which exist (`.prettierignore`, `.npmignore`, `.dockerignore`, `.eslintignore`), between two `# gitz` lines when the file has them, else at its end; a path which is already there is not added.
+- **An example command: `shell/GITZ_EVENT_ADD.sh`.** It writes the added paths to the ignore files of other tools, between two `# gitz` lines when the file has them, else at its end; a path which is already there is not added. Two lists, each with a default and each can be given from outside, separated with `:`: `GITZ_IGNORE_FILES` (default `.prettierignore`; empty: nothing to do, exit code 0) and `GITZ_EXTENSIONS` (default `.json:.ts:.js:.tsx:.jsx`: only added files with these extensions are written, the others get a `SKIP` line; empty: every file).
 
 **`gitz add` and `gitz remove` change only `gitz.sh`: they stage nothing any more.** What goes into a commit is the decision of the user, like with every other change.
 
@@ -36,7 +36,7 @@ export GITZ_EVENT_ADD="/bin/bash path/to/script.sh"
 **An env file for one repository: `.git/.env`, else `.env`.**
 
 - gitz looks for `.git/.env`, and when there is none for `.env`, in the root of the repository (outside of a repository: `.env` of the current directory). The first one which exists is read.
-- **What it defines wins over the shell**, for the variables gitz reads (everything else in the file is ignored). An empty value switches a variable off in that repository. So a `GITZ_SSH_KEY` or a `GITZ_EVENT_ADD` exported for every repository can be different in one of them, also for the filter and the hooks which git starts.
+- **What it defines wins over the shell**, for the variables gitz reads and for every other variable which starts with `GITZ_` (for the commands gitz starts, like `GITZ_IGNORE_FILES` of the example script). Everything else in the file is ignored. An empty value switches a variable off in that repository. So a `GITZ_SSH_KEY` or a `GITZ_EVENT_ADD` exported for every repository can be different in one of them, also for the filter and the hooks which git starts.
 - Every command says in its first line which file was imported: `/path/.git/.env found and imported: GITZ_SSH_KEY`. No file: nothing is said, gitz carries on.
 - **A `.env` which git tracks is not read**, and that is said: a file which comes with a clone must not be able to define a command which gitz runs. `.git/.env` is never cloned.
 - When an env file is found, `gitz --help` has for every variable one more line, named after the file (`.git/.env     : >...<` or `.env          : >...<`), between `shell` and `used by gitz`.

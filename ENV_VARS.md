@@ -43,6 +43,11 @@ and nothing is printed about it.
 - **only the variables the program itself reads** (its own list, the one `--help` shows).
   Every other line is ignored without a word: the `.env` of a project is normally full of
   things which are not for this program
+- when the program starts commands of the user (a hook, an event) which have variables of
+  their own with the same prefix: take **every variable with the prefix of the program**
+  (`TOOL_*`) from the file, not only the ones the program reads. They then reach those
+  commands through the environment like everything else, and `--env` lists them after the
+  variables of the program
 - **what the file defines wins over the shell**, for every one of those variables
 - **an empty value wins too**: `TOOL_HOOK=` in the file means "not defined here", also when
   the shell exports a value. That is how one project switches something off

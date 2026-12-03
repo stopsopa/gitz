@@ -18,8 +18,10 @@
  *   export GITZ_EVENT_ADD="/bin/bash shell/GITZ_EVENT_ADD.sh"
  *   GITZ_EVENT_ADD=                             an empty value: not defined (switched off here)
  *
- * Only the variables gitz itself reads are taken, everything else in the file is ignored (the
- * .env of a project is normally full of things which are not for gitz).
+ * Only the variables gitz itself reads, and every other variable whose name starts with
+ * GITZ_ (for the commands gitz starts, like the one of GITZ_EVENT_ADD), are taken. Everything
+ * else in the file is ignored (the .env of a project is normally full of things which are not
+ * for gitz).
  *
  * <root>/.env is NOT read when git tracks it: a file which comes with a clone must not be able
  * to define GITZ_EVENT_ADD, a command which gitz would then run on this machine. .git/.env is
@@ -109,10 +111,15 @@ fn parse_line(line: &str) -> Option<(String, String)> {
     Some((name.to_string(), value))
 }
 
+/**
+ * names: the variables gitz reads. Taken as well: every other variable which starts with
+ * GITZ_. gitz doesn't read those, but the command of an event does (GITZ_IGNORE_FILES and
+ * GITZ_EXTENSIONS of shell/GITZ_EVENT_ADD.sh): from the env file they reach it like the rest.
+ */
 pub fn parse(text: &str, names: &[&str]) -> Vec<(String, String)> {
     text.lines()
         .filter_map(parse_line)
-        .filter(|(name, _)| names.contains(&name.as_str()))
+        .filter(|(name, _)| names.contains(&name.as_str()) || name.starts_with("GITZ_"))
         .collect()
 }
 
@@ -236,7 +243,8 @@ mod tests {
     #[test]
     fn parses() {
         let text = "# comment\n\nGITZ_A=plain value # a comment\nexport GITZ_B=\"with \\\"quotes\\\" and $HOME\"\nGITZ_C='single # not a comment'\nGITZ_D=\nOTHER=1\nnot a line\n  GITZ_A = second \n";
-        let names = ["GITZ_A", "GITZ_B", "GITZ_C", "GITZ_D"];
+        // GITZ_A..D are taken because of their prefix, the list is for names without it
+        let names = ["SSH_AUTH_SOCK"];
         assert_eq!(
             parse(text, &names),
             vec![

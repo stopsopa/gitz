@@ -298,6 +298,18 @@ fn env_command(args: &[String]) -> Result<i32, String> {
             println!("{}{}={}", if export { "export " } else { "" }, var.name, shell_quote(&value));
         }
     }
+    // GITZ_* variables of the env file which gitz itself doesn't read: they are for the
+    // commands gitz starts (the one of GITZ_EVENT_ADD)
+    let mut seen: Vec<&str> = VARS.iter().map(|var| var.name).collect();
+    for (name, _) in &envfile::loaded().values {
+        if seen.contains(&name.as_str()) {
+            continue;
+        }
+        seen.push(name);
+        if let Some(value) = env(name) {
+            println!("{}{name}={}", if export { "export " } else { "" }, shell_quote(&value));
+        }
+    }
     Ok(0)
 }
 

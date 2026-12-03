@@ -28,6 +28,11 @@ source "${_DIR}/../_lib.sh"
 
 SCRIPT="${_ROOT}/shell/GITZ_EVENT_ADD.sh"
 
+# The two lists of the script, given from outside for the first part of the test: four ignore
+# files, and every added file whatever its extension. Their defaults are tested further down.
+export GITZ_IGNORE_FILES=".prettierignore:.npmignore:.dockerignore:.eslintignore"
+export GITZ_EXTENSIONS=""
+
 # ---------- the script by hand, without gitz ----------
 
 mkdir -p "${WORK}/hand"
@@ -37,7 +42,9 @@ printf 'a\nb' > "${WORK}/hand/.npmignore"
 : > "${WORK}/hand/.dockerignore"
 
 COMMAND='cd "${WORK}/hand" && printf "secrets/token.txt\n.env\n./dir with space/f.txt\nb" | /bin/bash "${SCRIPT}"'
-EXPECTED_STDOUT=".prettierignore found, paths go between the two lines '# gitz'
+EXPECTED_STDOUT="GITZ_IGNORE_FILES=>.prettierignore:.npmignore:.dockerignore:.eslintignore<
+GITZ_EXTENSIONS=>< (empty: every added file)
+.prettierignore found, paths go between the two lines '# gitz'
 .npmignore found, no '# gitz' section: paths go to the end of the file
 .dockerignore found, no '# gitz' section: paths go to the end of the file
 .eslintignore not found, skipped
@@ -53,7 +60,7 @@ EXPECTED_STDOUT=".prettierignore found, paths go between the two lines '# gitz'
 .dockerignore ADD b"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "one line for each ignore file (found or not), then one line for each addition; a path which is already there is not added"
+test "the two lists, one line for each ignore file (found or not), then one line for each addition; a path which is already there is not added"
 
 COMMAND='cd "${WORK}/hand" && cat .prettierignore && echo "---" && cat .npmignore && echo "---" && cat .dockerignore && [[ ! -e .eslintignore ]] && echo "a file which was not there was not created"'
 EXPECTED_STDOUT="node_modules
@@ -120,6 +127,63 @@ EXPECTED_STDERR=""
 EXPECTED_CODE="0"
 test "no ignore file at all: nothing to do, nothing is created, exit code 0"
 
+# ---------- GITZ_EXTENSIONS: only files with these extensions ----------
+
+mkdir -p "${WORK}/ext"
+: > "${WORK}/ext/.prettierignore"
+: > "${WORK}/ext/.npmignore"
+
+# nothing given from outside: the defaults of the script
+COMMAND='cd "${WORK}/ext" && unset GITZ_IGNORE_FILES GITZ_EXTENSIONS && printf "config/secret.json\n.env\nsrc/a.ts\nsrc/b.tsx\nsrc/c.js\nsrc/d.jsx\nnotes.ts.bak\nREADME.md\n" | /bin/bash "${SCRIPT}"; echo "---"; cat .prettierignore; wc -c < .npmignore | tr -d " "'
+EXPECTED_STDOUT="GITZ_IGNORE_FILES=>.prettierignore<
+GITZ_EXTENSIONS=>.json:.ts:.js:.tsx:.jsx<
+.prettierignore found, no '# gitz' section: paths go to the end of the file
+.prettierignore ADD config/secret.json
+SKIP .env (its extension is not in GITZ_EXTENSIONS)
+.prettierignore ADD src/a.ts
+.prettierignore ADD src/b.tsx
+.prettierignore ADD src/c.js
+.prettierignore ADD src/d.jsx
+SKIP notes.ts.bak (its extension is not in GITZ_EXTENSIONS)
+SKIP README.md (its extension is not in GITZ_EXTENSIONS)
+---
+config/secret.json
+src/a.ts
+src/b.tsx
+src/c.js
+src/d.jsx
+0"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "the defaults: only .prettierignore, only .json .ts .js .tsx .jsx; every other added file is skipped with a line"
+
+# both lists from outside, like an export in the shell: another file, other extensions
+COMMAND='cd "${WORK}/ext" && printf "x.md\nsrc/a.ts\nphoto.PNG\n" | GITZ_IGNORE_FILES=".npmignore::.missing:" GITZ_EXTENSIONS=".md:.png" /bin/bash "${SCRIPT}"; echo "---"; cat .npmignore'
+EXPECTED_STDOUT="GITZ_IGNORE_FILES=>.npmignore::.missing:<
+GITZ_EXTENSIONS=>.md:.png<
+.npmignore found, no '# gitz' section: paths go to the end of the file
+.missing not found, skipped
+.npmignore ADD x.md
+SKIP src/a.ts (its extension is not in GITZ_EXTENSIONS)
+SKIP photo.PNG (its extension is not in GITZ_EXTENSIONS)
+---
+x.md"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "GITZ_IGNORE_FILES and GITZ_EXTENSIONS from outside (lists separated with ':', an empty element is not an element, upper case is another extension)"
+
+# GITZ_IGNORE_FILES defined and empty: nowhere to write
+COMMAND='cd "${WORK}/ext" && cksum < .prettierignore > "${WORK}/ext.sum" && printf "src/z.ts\n" | GITZ_IGNORE_FILES="" /bin/bash "${SCRIPT}"; echo "exit code: ${?}"; printf "src/z.ts\n" | GITZ_IGNORE_FILES=":::" /bin/bash "${SCRIPT}" | tail -n 1 | cut -c1-27; cksum < .prettierignore | cmp - "${WORK}/ext.sum" && echo "nothing was written"'
+EXPECTED_STDOUT="GITZ_IGNORE_FILES=><
+GITZ_EXTENSIONS=>< (empty: every added file)
+GITZ_IGNORE_FILES is empty: there is no ignore file to write to, nothing was done. Give it a list separated with ':', e.g. GITZ_IGNORE_FILES=\".prettierignore:.eslintignore\"
+exit code: 0
+GITZ_IGNORE_FILES is empty:
+nothing was written"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "GITZ_IGNORE_FILES empty (or only separators): a clear message, exit code 0, nothing is written"
+
 # ---------- through gitz: GITZ_EVENT_ADD ----------
 
 key_load 1
@@ -174,6 +238,27 @@ EXPECTED_STDOUT="stdout: none of the 4 ignore files exists in >DIR<, nothing to 
 EXPECTED_STDERR=""
 EXPECTED_CODE="1"
 test "gitz add from a subdirectory: the script looks for the ignore files there (relative paths), finds none, creates none"
+
+# The two lists for one repository: in its .git/.env. gitz doesn't read these two variables
+# itself, but it takes every GITZ_* variable of the env file and the script gets them.
+cat <<EEE > "${WORK}/a/.git/.env"
+GITZ_IGNORE_FILES=".dockerignore"
+GITZ_EXTENSIONS=".txt"
+EEE
+printf 'e\n' > "${WORK}/a/from-env-file.txt"
+printf '{}\n' > "${WORK}/a/from-env-file.json"
+
+COMMAND='cd "${WORK}/a" && gitz add from-env-file.txt from-env-file.json | grep -E "found and imported|^stdout: (GITZ_|.* ADD |SKIP)" | sed "s#${WORK}/a/##"; gitz --env 2> /dev/null | grep -E "IGNORE|EXTENSIONS"; rm .git/.env'
+EXPECTED_STDOUT=".git/.env found and imported: GITZ_IGNORE_FILES, GITZ_EXTENSIONS
+stdout: GITZ_IGNORE_FILES=>.dockerignore<
+stdout: GITZ_EXTENSIONS=>.txt<
+stdout: .dockerignore ADD from-env-file.txt
+stdout: SKIP from-env-file.json (its extension is not in GITZ_EXTENSIONS)
+GITZ_IGNORE_FILES=.dockerignore
+GITZ_EXTENSIONS=.txt"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "GITZ_IGNORE_FILES and GITZ_EXTENSIONS in .git/.env of the repository: they win over the shell and reach the script; gitz --env lists them"
 
 # a broken ignore file makes the script fail: that is the exit code of gitz add (the file stays added)
 printf '# gitz\n' >> "${WORK}/a/.dockerignore"

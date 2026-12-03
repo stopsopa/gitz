@@ -461,9 +461,11 @@ GITZ_EVENT_ADD=                                # empty: not defined in this repo
   root of the repository (also when gitz is run in a subdirectory; outside of a repository:
   `.env` of the current directory). The first one which exists is read, the other one is
   not looked at. None: gitz carries on with the shell, and says nothing
-- **what the file defines wins over the shell**, also an empty value. Only the variables
-  gitz reads are taken (the table above), everything else in the file is ignored: the `.env`
-  of a project is normally full of other things
+- **what the file defines wins over the shell**, also an empty value. Taken are the variables
+  gitz reads (the table above) and every other variable whose name starts with `GITZ_`
+  (gitz doesn't read those, the command of [`GITZ_EVENT_ADD`](#gitz_event_add) may).
+  Everything else in the file is ignored: the `.env` of a project is normally full of other
+  things
 - it is read at every start of gitz, also the ones git makes: a `GITZ_SSH_KEY` in the file is
   the key the filter uses on `git add` and `git pull`
 - the format: `NAME=value`, `export` in front is allowed, `#` comments, values in `"double"`
@@ -575,7 +577,7 @@ gitz add .env secrets/
 # ... what gitz add prints ...
 # ==== GITZ_EVENT_ADD="/bin/bash /Users/you/.gitz/GITZ_EVENT_ADD.sh" === start ===
 # stdout: .prettierignore found, paths go between the two lines '# gitz'
-# stdout: .prettierignore ADD .env
+# stdout: .prettierignore ADD config/secret.json
 # stderr: a warning of the script
 # ==== GITZ_EVENT_ADD="/bin/bash /Users/you/.gitz/GITZ_EVENT_ADD.sh" === end ===
 ```
@@ -622,19 +624,42 @@ list and git has not been given them yet.
 ## An example: shell/GITZ_EVENT_ADD.sh
 
 [shell/GITZ_EVENT_ADD.sh](https://github.com/stopsopa/gitz/blob/main/shell/GITZ_EVENT_ADD.sh)
-writes every added path also to the ignore files of other tools (`.prettierignore`,
-`.npmignore`, `.dockerignore`, `.eslintignore`: the list `IGNORE_FILES` at its top), so a
-formatter doesn't reformat a secret and a package doesn't ship it.
+writes the added paths also to the ignore files of other tools, so that e.g. a formatter
+doesn't reformat a file which is stored encrypted.
 
 ```sh
 mkdir -p ~/.gitz
 curl -fL -o ~/.gitz/GITZ_EVENT_ADD.sh https://raw.githubusercontent.com/stopsopa/gitz/main/shell/GITZ_EVENT_ADD.sh
 ```
 
-- it reads the paths from stdin one by one, and for each of them goes through `IGNORE_FILES`
-- a file of the list which doesn't exist is skipped (never created): one line for each file
-  says whether it was found
-- a path which is not in a file yet is added, with a line `<file> ADD <path>`
+Two variables say what it works with. Each has a default in the script and can be given from
+outside, as a list separated with `:`:
+
+| Variable | Default | |
+|---|---|---|
+| `GITZ_IGNORE_FILES` | `.prettierignore` | the ignore files to write to. Empty: nothing to do, the script says so and ends with exit code 0 |
+| `GITZ_EXTENSIONS` | `.json:.ts:.js:.tsx:.jsx` | only added files which end with one of these are written. Every other added file gets a line `SKIP <path> ...`. Defined and empty (`GITZ_EXTENSIONS=""`): every added file |
+
+```sh
+# for every repository: ~/.zshrc or ~/.bashrc
+export GITZ_IGNORE_FILES=".prettierignore:.eslintignore"
+export GITZ_EXTENSIONS=".json:.ts:.js:.tsx:.jsx:.md"
+
+# for one repository: its .git/.env (it wins over the shell)
+GITZ_IGNORE_FILES=".prettierignore:tools/.myignore"
+```
+
+gitz itself doesn't read these two, but it takes **every `GITZ_*` variable** of the
+[env file](#env-file-of-a-repository-gitenv-env) of a repository, so they reach the script
+from there too (`gitz --env` lists them).
+
+What the script does:
+
+- it prints the two lists, then one line for each file of `GITZ_IGNORE_FILES`: found or not.
+  A file which doesn't exist is skipped, never created
+- it reads the paths from stdin one by one. A path whose extension is not wanted: `SKIP`.
+  Else, for each file which was found: a path which is not in it yet is added, with a line
+  `<file> ADD <path>`
 - where: **between the two lines `# gitz`** when the file has them, else at the end of the
   file. Exactly two such lines or none: one, or three and more, is an error (exit code 1)
   before anything is changed

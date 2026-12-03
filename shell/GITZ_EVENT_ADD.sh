@@ -1,8 +1,8 @@
 #
 # An example of a command for GITZ_EVENT_ADD (https://github.com/stopsopa/gitz#gitz_event_add):
-# every file which "gitz add" just put on its list is also written to the ignore files of
-# other tools (.prettierignore, .npmignore, ...), so that a formatter doesn't reformat a
-# secret, a package doesn't ship it, and so on.
+# the files which "gitz add" just put on its list are also written to the ignore files of
+# other tools (.prettierignore, ...), so that e.g. a formatter doesn't reformat a file which
+# is stored encrypted. Only the files with the extensions those tools care about.
 #
 # gitz runs it by itself, after "gitz add <file or directory>..." really added something,
 # when this is defined (in ~/.zshrc / ~/.bashrc, or in .git/.env of one repository):
@@ -12,25 +12,38 @@
 # What it gets from gitz:
 #   stdin        the paths of the added files, one in each line, relative to the root of the
 #                repository, without "./" at the beginning: the form an ignore file wants
-#   pwd          the directory "gitz add" was run in. The files of IGNORE_FILES are looked
-#                for from there, as they are written. So run "gitz add" in the root of the
-#                repository (where the ignore files are), or put a "cd" at the top of this
-#                script (gitz gives the root of the repository in GITZ_ROOT)
+#   pwd          the directory "gitz add" was run in. The files of GITZ_IGNORE_FILES are
+#                looked for from there, as they are written. So run "gitz add" in the root of
+#                the repository (where the ignore files are), or put a "cd" at the top of
+#                this script (gitz gives the root of the repository in GITZ_ROOT)
+#
+# Two variables say what it works with. Each has a default below and can be given from
+# outside (exported in the shell, or in front of a call): a list separated with ":"
+#
+#   GITZ_IGNORE_FILES   the ignore files to write to
+#                         export GITZ_IGNORE_FILES=".prettierignore:.eslintignore:tools/.myignore"
+#   GITZ_EXTENSIONS     only added files which end with one of these go to the ignore files
+#                         export GITZ_EXTENSIONS=".json:.ts:.js:.tsx:.jsx"
+#                       defined but empty (GITZ_EXTENSIONS=""): every added file
 #
 # By hand, to try it (in the root of a repository):
 #
-#   printf 'secrets/token.txt\n.env\n' | /bin/bash shell/GITZ_EVENT_ADD.sh
+#   printf 'config/secret.json\n.env\n' | /bin/bash shell/GITZ_EVENT_ADD.sh
+#   printf '.env\n' | GITZ_IGNORE_FILES=".dockerignore" GITZ_EXTENSIONS="" /bin/bash shell/GITZ_EVENT_ADD.sh
 #
 # What it does:
 #
-#   1. every file of IGNORE_FILES (below) is looked for: one line for each says whether it
-#      was found. A file which is not there is skipped, it is never created.
-#   2. then for every path from stdin, for every file which was found: when the file doesn't
-#      have a line which is exactly that path, the path is added and a line is printed:
+#   1. it prints the two lists it works with, then every file of GITZ_IGNORE_FILES is looked
+#      for: one line for each says whether it was found. A file which is not there is
+#      skipped, it is never created.
+#   2. then for every path from stdin:
+#        - its extension is not one of GITZ_EXTENSIONS: one line "SKIP <path> ...", next path
+#        - else for every file which was found: when the file doesn't have a line which is
+#          exactly that path, the path is added and a line is printed:
 #
-#        .prettierignore ADD secrets/token.txt
+#            .prettierignore ADD config/secret.json
 #
-#      A path which is already there: nothing is changed, nothing is printed.
+#          A path which is already there: nothing is changed, nothing is printed.
 #
 # Where a path is added in a file: between the two lines "# gitz" when the file has them,
 #
@@ -52,18 +65,49 @@
 #
 
 # The ignore files to keep in step with the list of gitz, as paths from the directory this
-# script is run in. All of them use the format of .gitignore.
-IGNORE_FILES=(
-  ".prettierignore"
-  ".npmignore"
-  ".dockerignore"
-  ".eslintignore"
-)
+# script is run in, separated with ":". All of them use the format of .gitignore.
+# From outside: export GITZ_IGNORE_FILES="path:path:path"
+GITZ_IGNORE_FILES="${GITZ_IGNORE_FILES-.prettierignore}"
+
+# Only files which end with one of these are written to the ignore files, separated with ":".
+# From outside: export GITZ_EXTENSIONS=".json:.ts"   (defined and empty: every file)
+GITZ_EXTENSIONS="${GITZ_EXTENSIONS-.json:.ts:.js:.tsx:.jsx}"
+
+# the two lists as arrays ("read -a" from a here-string: no subshell). An empty element
+# (two ":" next to each other, a ":" at the end) is not an element.
+IGNORE_FILES=()
+IFS=':' read -r -a SPLIT <<< "${GITZ_IGNORE_FILES}"
+for ITEM in "${SPLIT[@]}"; do
+  if [[ -n "${ITEM}" ]]; then
+    IGNORE_FILES+=("${ITEM}")
+  fi
+done
+
+EXTENSIONS=()
+IFS=':' read -r -a SPLIT <<< "${GITZ_EXTENSIONS}"
+for ITEM in "${SPLIT[@]}"; do
+  if [[ -n "${ITEM}" ]]; then
+    EXTENSIONS+=("${ITEM}")
+  fi
+done
+
+echo "GITZ_IGNORE_FILES=>${GITZ_IGNORE_FILES}<"
+if [[ "${#EXTENSIONS[@]}" == "0" ]]; then
+  echo "GITZ_EXTENSIONS=>${GITZ_EXTENSIONS}< (empty: every added file)"
+else
+  echo "GITZ_EXTENSIONS=>${GITZ_EXTENSIONS}<"
+fi
+
+# checked after the value from outside was taken: nowhere to write, so nothing to do
+if [[ "${#IGNORE_FILES[@]}" == "0" ]]; then
+  echo "GITZ_IGNORE_FILES is empty: there is no ignore file to write to, nothing was done. Give it a list separated with ':', e.g. GITZ_IGNORE_FILES=\".prettierignore:.eslintignore\""
+  exit 0
+fi
 
 # the line which opens and closes the section of gitz in an ignore file
 MARK="# gitz"
 
-# the files of IGNORE_FILES which exist
+# the files of GITZ_IGNORE_FILES which exist
 FOUND_PATHS=()
 # for each of them: 2 when it has the two "# gitz" lines, 0 when it has none
 FOUND_MARKS=()
@@ -115,6 +159,21 @@ while IFS= read -r ADDED || [[ -n "${ADDED}" ]]; do
 
   if [[ -z "${ADDED}" ]]; then
     continue
+  fi
+
+  # only the extensions of GITZ_EXTENSIONS (no extension listed: every file)
+  if [[ "${#EXTENSIONS[@]}" != "0" ]]; then
+    WANTED="0"
+    for EXTENSION in "${EXTENSIONS[@]}"; do
+      if [[ "${ADDED}" == *"${EXTENSION}" ]]; then
+        WANTED="1"
+        break
+      fi
+    done
+    if [[ "${WANTED}" == "0" ]]; then
+      echo "SKIP ${ADDED} (its extension is not in GITZ_EXTENSIONS)"
+      continue
+    fi
   fi
 
   I="0"
