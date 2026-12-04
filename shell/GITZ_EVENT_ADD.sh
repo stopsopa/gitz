@@ -45,7 +45,8 @@
 #
 #          A path which is already there: nothing is changed, nothing is printed.
 #
-# Where a path is added in a file: between the two lines "# gitz" when the file has them,
+# Where a path is added in a file: always between the two lines "# gitz", at the end of the
+# paths which are already there:
 #
 #   node_modules
 #   # gitz
@@ -54,9 +55,10 @@
 #   # gitz
 #   dist
 #
-# and at the end of the file when it has no such line. Exactly two "# gitz" lines or none:
-# a file with one, or with three and more, stops the script with exit code 1 before anything
-# is changed in any file.
+# A file which has no "# gitz" line gets the two lines at its end, with the path between them
+# (only when there is a path to add: a file which gets nothing is not touched). Exactly two
+# "# gitz" lines or none: a file with one, or with three and more, stops the script with exit
+# code 1 before anything is changed in any file.
 #
 # The exit code of this script is the exit code of "gitz add": 0, or 1 after an error.
 #
@@ -109,7 +111,8 @@ MARK="# gitz"
 
 # the files of GITZ_IGNORE_FILES which exist
 FOUND_PATHS=()
-# for each of them: 2 when it has the two "# gitz" lines, 0 when it has none
+# for each of them: 2 when it has the two "# gitz" lines, 0 when it has none (it becomes 2
+# when the section is created with the first path added to that file)
 FOUND_MARKS=()
 
 # ---------- 1. which ignore files are there, and are their "# gitz" lines right
@@ -131,14 +134,14 @@ for FILE in "${IGNORE_FILES[@]}"; do
   done < "${FILE}"
 
   if [[ "${MARKS}" != "0" && "${MARKS}" != "2" ]]; then
-    echo "${0} error: file >${FILE}< has >${MARKS}< lines >${MARK}<: exactly 2 are allowed (the paths go between them), or none (the paths go to the end of the file). Nothing was changed in any file" >&2
+    echo "${0} error: file >${FILE}< has >${MARKS}< lines >${MARK}<: exactly 2 are allowed (the paths go between them), or none (the two lines are added at the end of the file, the paths go between them). Nothing was changed in any file" >&2
     exit 1
   fi
 
   if [[ "${MARKS}" == "2" ]]; then
     echo "${FILE} found, paths go between the two lines '${MARK}'"
   else
-    echo "${FILE} found, no '${MARK}' section: paths go to the end of the file"
+    echo "${FILE} found, no '${MARK}' section: the two lines '${MARK}' are added at its end, paths go between them"
   fi
 
   FOUND_PATHS+=("${FILE}")
@@ -221,15 +224,19 @@ while IFS= read -r ADDED || [[ -n "${ADDED}" ]]; do
 
     else
 
-      # at the end of the file, on a line of its own
+      # no section yet: the two marks at the end of the file, each on a line of its own, the
+      # path between them
       if [[ "${ENDS_WITH_NEW_LINE}" == "0" && -s "${FILE}" ]]; then
         printf '\n' >> "${FILE}"
       fi
 
-      if ! printf '%s\n' "${ADDED}" >> "${FILE}"; then
+      if ! printf '%s\n%s\n%s\n' "${MARK}" "${ADDED}" "${MARK}" >> "${FILE}"; then
         echo "${0} error: can't write file >${FILE}< (path >${ADDED}< was not added to it)" >&2
         exit 1
       fi
+
+      # from now on the file has its section: the next paths go between the two marks
+      FOUND_MARKS[$((I - 1))]="2"
 
     fi
 

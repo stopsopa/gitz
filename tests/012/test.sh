@@ -45,8 +45,8 @@ COMMAND='cd "${WORK}/hand" && printf "secrets/token.txt\n.env\n./dir with space/
 EXPECTED_STDOUT="GITZ_IGNORE_FILES=>.prettierignore:.npmignore:.dockerignore:.eslintignore<
 GITZ_EXTENSIONS=>< (empty: every added file)
 .prettierignore found, paths go between the two lines '# gitz'
-.npmignore found, no '# gitz' section: paths go to the end of the file
-.dockerignore found, no '# gitz' section: paths go to the end of the file
+.npmignore found, no '# gitz' section: the two lines '# gitz' are added at its end, paths go between them
+.dockerignore found, no '# gitz' section: the two lines '# gitz' are added at its end, paths go between them
 .eslintignore not found, skipped
 .prettierignore ADD secrets/token.txt
 .npmignore ADD secrets/token.txt
@@ -74,18 +74,22 @@ dist
 ---
 a
 b
+# gitz
 secrets/token.txt
 .env
 dir with space/f.txt
+# gitz
 ---
+# gitz
 secrets/token.txt
 .env
 dir with space/f.txt
 b
+# gitz
 a file which was not there was not created"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "the files: between the two '# gitz' lines, or at the end (also of a file without a new line at its end, and of an empty one)"
+test "the files: between the two '# gitz' lines; a file without them gets the two lines at its end, once (also a file without a new line at its end, and an empty one)"
 
 COMMAND='cd "${WORK}/hand" && printf "secrets/token.txt\n.env\nb\n" | /bin/bash "${SCRIPT}" | grep -c " ADD "; cksum < .prettierignore > "${WORK}/sum.after"; printf "secrets/token.txt\n" | /bin/bash "${SCRIPT}" > /dev/null; cksum < .prettierignore | cmp - "${WORK}/sum.after" && echo "nothing changed"'
 EXPECTED_STDOUT="0
@@ -100,7 +104,7 @@ printf 'x\n# gitz\ny\n' > "${WORK}/hand/.eslintignore"
 cp "${WORK}/hand/.npmignore" "${WORK}/npmignore.before"
 
 COMMAND='cd "${WORK}/hand" && printf "new/file.txt\n" | /bin/bash "${SCRIPT}" 2>&1 | grep -E "error|ADD" | sed "s#^.*GITZ_EVENT_ADD.sh error#GITZ_EVENT_ADD.sh error#"; echo "exit code: ${PIPESTATUS[1]}"; cmp .npmignore "${WORK}/npmignore.before" && echo "no file was changed"'
-EXPECTED_STDOUT="GITZ_EVENT_ADD.sh error: file >.eslintignore< has >1< lines ># gitz<: exactly 2 are allowed (the paths go between them), or none (the paths go to the end of the file). Nothing was changed in any file
+EXPECTED_STDOUT="GITZ_EVENT_ADD.sh error: file >.eslintignore< has >1< lines ># gitz<: exactly 2 are allowed (the paths go between them), or none (the two lines are added at the end of the file, the paths go between them). Nothing was changed in any file
 exit code: 1
 no file was changed"
 EXPECTED_STDERR=""
@@ -137,7 +141,7 @@ mkdir -p "${WORK}/ext"
 COMMAND='cd "${WORK}/ext" && unset GITZ_IGNORE_FILES GITZ_EXTENSIONS && printf "config/secret.json\n.env\nsrc/a.ts\nsrc/b.tsx\nsrc/c.js\nsrc/d.jsx\nnotes.ts.bak\nREADME.md\n" | /bin/bash "${SCRIPT}"; echo "---"; cat .prettierignore; wc -c < .npmignore | tr -d " "'
 EXPECTED_STDOUT="GITZ_IGNORE_FILES=>.prettierignore<
 GITZ_EXTENSIONS=>.json:.ts:.js:.tsx:.jsx<
-.prettierignore found, no '# gitz' section: paths go to the end of the file
+.prettierignore found, no '# gitz' section: the two lines '# gitz' are added at its end, paths go between them
 .prettierignore ADD config/secret.json
 SKIP .env (its extension is not in GITZ_EXTENSIONS)
 .prettierignore ADD src/a.ts
@@ -147,11 +151,13 @@ SKIP .env (its extension is not in GITZ_EXTENSIONS)
 SKIP notes.ts.bak (its extension is not in GITZ_EXTENSIONS)
 SKIP README.md (its extension is not in GITZ_EXTENSIONS)
 ---
+# gitz
 config/secret.json
 src/a.ts
 src/b.tsx
 src/c.js
 src/d.jsx
+# gitz
 0"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
@@ -161,13 +167,15 @@ test "the defaults: only .prettierignore, only .json .ts .js .tsx .jsx; every ot
 COMMAND='cd "${WORK}/ext" && printf "x.md\nsrc/a.ts\nphoto.PNG\n" | GITZ_IGNORE_FILES=".npmignore::.missing:" GITZ_EXTENSIONS=".md:.png" /bin/bash "${SCRIPT}"; echo "---"; cat .npmignore'
 EXPECTED_STDOUT="GITZ_IGNORE_FILES=>.npmignore::.missing:<
 GITZ_EXTENSIONS=>.md:.png<
-.npmignore found, no '# gitz' section: paths go to the end of the file
+.npmignore found, no '# gitz' section: the two lines '# gitz' are added at its end, paths go between them
 .missing not found, skipped
 .npmignore ADD x.md
 SKIP src/a.ts (its extension is not in GITZ_EXTENSIONS)
 SKIP photo.PNG (its extension is not in GITZ_EXTENSIONS)
 ---
-x.md"
+# gitz
+x.md
+# gitz"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
 test "GITZ_IGNORE_FILES and GITZ_EXTENSIONS from outside (lists separated with ':', an empty element is not an element, upper case is another extension)"
@@ -220,9 +228,11 @@ secrets/token.txt
 # gitz
 ---
 node_modules
+# gitz
 .env
 secrets/deep/d.txt
-secrets/token.txt"
+secrets/token.txt
+# gitz"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
 test "gitz add of a directory: every file of it goes to the ignore files, as gitz.sh has it"
@@ -260,11 +270,12 @@ EXPECTED_STDERR=""
 EXPECTED_CODE="0"
 test "GITZ_IGNORE_FILES and GITZ_EXTENSIONS in .git/.env of the repository: they win over the shell and reach the script; gitz --env lists them"
 
+# (.dockerignore has its two "# gitz" lines by now: one more makes three)
 # a broken ignore file makes the script fail: that is the exit code of gitz add (the file stays added)
 printf '# gitz\n' >> "${WORK}/a/.dockerignore"
 printf 'l\n' > "${WORK}/a/last.txt"
 
-COMMAND='cd "${WORK}/a" && gitz add last.txt > "${WORK}/out.txt" 2>&1; echo "exit code: ${?}"; grep -c "^stderr: .*has >1< lines ># gitz<" "${WORK}/out.txt"; grep -c "last.txt" gitz.sh; grep -c "last.txt" .prettierignore'
+COMMAND='cd "${WORK}/a" && gitz add last.txt > "${WORK}/out.txt" 2>&1; echo "exit code: ${?}"; grep -c "^stderr: .*has >3< lines ># gitz<" "${WORK}/out.txt"; grep -c "last.txt" gitz.sh; grep -c "last.txt" .prettierignore'
 EXPECTED_STDOUT="exit code: 1
 1
 1

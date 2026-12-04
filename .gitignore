@@ -7,3 +7,4 @@
 
 # example/auto.sh, example/SUMMARY.md: everything they create
 /example/tmp/
+/__linked/

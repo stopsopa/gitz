@@ -14,8 +14,9 @@ First **by hand**, with paths on its stdin and three prepared files:
 
 - its output: one line for each file of `IGNORE_FILES` (found, with or without a `# gitz`
   section; or not found, skipped), then one line `<file> ADD <path>` for each addition
-- **where a path goes**: between the two `# gitz` lines of a file which has them, at the end
-  of a file which has none (also when that file has no new line at its end, or is empty)
+- **where a path goes**: always between the two `# gitz` lines. A file which has none
+  gets the two lines at its end, once, with the first path added to it (also when that file
+  has no new line at its end, or is empty)
 - a path which is already in the file (anywhere) is not added; `./` at the beginning of a
   path is removed; a path with spaces stays one line
 - a file which doesn't exist is never created

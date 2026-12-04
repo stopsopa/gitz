@@ -24,7 +24,7 @@ export GITZ_EVENT_ADD="/bin/bash path/to/script.sh"
 
 - **The exit code of the command is the exit code of `gitz add`.** The files stay on the list: the event runs after the work.
 - `GITZ_EVENT=ADD` and `GITZ_ROOT=<root of the repository>` are set for the command. A command which doesn't read its stdin works too.
-- **An example command: `shell/GITZ_EVENT_ADD.sh`.** It writes the added paths to the ignore files of other tools, between two `# gitz` lines when the file has them, else at its end; a path which is already there is not added. Two lists, each with a default and each can be given from outside, separated with `:`: `GITZ_IGNORE_FILES` (default `.prettierignore`; empty: nothing to do, exit code 0) and `GITZ_EXTENSIONS` (default `.json:.ts:.js:.tsx:.jsx`: only added files with these extensions are written, the others get a `SKIP` line; empty: every file).
+- **An example command: `shell/GITZ_EVENT_ADD.sh`.** It writes the added paths to the ignore files of other tools, always between two `# gitz` lines (a file without them gets the two lines at its end, with the first added path); a path which is already there is not added. Two lists, each with a default and each can be given from outside, separated with `:`: `GITZ_IGNORE_FILES` (default `.prettierignore`; empty: nothing to do, exit code 0) and `GITZ_EXTENSIONS` (default `.json:.ts:.js:.tsx:.jsx`: only added files with these extensions are written, the others get a `SKIP` line; empty: every file).
 
 **`gitz add` and `gitz remove` change only `gitz.sh`: they stage nothing any more.** What goes into a commit is the decision of the user, like with every other change.
 

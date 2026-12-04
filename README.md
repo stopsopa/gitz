@@ -51,7 +51,7 @@ Every step of this page can be tried by hand in a throwaway directory:
 6. [Is it really encrypted: status, verify](#6-is-it-really-encrypted-status-verify)
 7. [Another key: rekey](#7-another-key-rekey)
 8. [What stops what](#8-what-stops-what)
-9. Reference: [commands](#commands), [environment variables](#environment-variables), [env file of a repository](#env-file-of-a-repository-gitenv-env), [what gitz writes](#what-gitz-writes), [update](#update), [development](#development)
+9. Reference: [commands](#commands), [environment variables](#environment-variables), [env file of a repository](#env-file-of-a-repository-gitenv-env), [what gitz writes](#what-gitz-writes), [update](#update), [docker](#docker), [development](#development)
 10. [GITZ_EVENT_ADD](#gitz_event_add): your own command after `gitz add`
 
 ## 1. Install
@@ -532,6 +532,98 @@ All or nothing: the checksum of the download is verified against `SHA256SUMS.txt
 release, the new binary is started and asked for its version before the installed one is
 replaced, and once more after. A local build (`gitz dev`) refuses to update.
 
+### Docker
+
+The releases are bare binaries (not archives), so one line of a Dockerfile downloads one,
+verifies its checksum and makes it executable.
+
+```dockerfile
+# syntax=docker/dockerfile:1
+FROM debian:12.8-slim
+
+ADD --checksum=sha256:ae44bb6eb74911a3beed3eb6f2894b050c869753e35497196b4cc2fa84415d2f --chmod=755 \
+    https://github.com/stopsopa/gitz/releases/download/v0.3.1/gitz-linux-x64 \
+    /usr/local/bin/gitz
+```
+
+- **The build fails when the checksum doesn't match.** The hash is pinned in the Dockerfile on purpose, not
+  downloaded next to the binary: a `SHA256SUMS.txt` fetched from the same place as the file would prove nothing.
+- The version is in the url, the hash belongs to that one file: **change both together**. Both are on the page
+  of the release (https://github.com/stopsopa/gitz/releases), in the table "SHA-256 Checksums" at its bottom.
+  The example is `v0.3.1`, `gitz-linux-x64`; for arm64 it is
+  `gitz-linux-arm64`, `c79c517eac7405956c52cd0c3b9f833f8a763182af4ffd3a6ae2745a1d5b89e7`.
+- **The image has to be a glibc one, glibc 2.34 or newer**: debian 12+, ubuntu 22.04+. The binary is linked
+  dynamically (`libc.so.6`, `libgcc_s.so.1`), so it doesn't start in alpine (musl), in `scratch`, nor in
+  distroless `static` / `base` (`cc` has both libraries).
+- `--chmod=755` is needed: a file added from a url gets the permissions `600`.
+- `ADD --checksum` needs BuildKit (the default builder of current docker) and the Dockerfile syntax 1.6+,
+  the first line (`# syntax=docker/dockerfile:1`) asks for the current one.
+- Don't use `gitz --update` in an image: the next build would bring the pinned version back.
+
+#### Both architectures
+
+One Dockerfile for amd64 and arm64 (`docker build --platform linux/amd64,linux/arm64 ...`, or just whatever the
+machine is): one stage per architecture, each with its own line, and docker picks the stage by `TARGETARCH`.
+Only the picked one is built, so only one binary is downloaded.
+
+```dockerfile
+# syntax=docker/dockerfile:1
+
+FROM scratch AS gitz-amd64
+ADD --checksum=sha256:ae44bb6eb74911a3beed3eb6f2894b050c869753e35497196b4cc2fa84415d2f --chmod=755 \
+    https://github.com/stopsopa/gitz/releases/download/v0.3.1/gitz-linux-x64 \
+    /gitz
+
+FROM scratch AS gitz-arm64
+ADD --checksum=sha256:c79c517eac7405956c52cd0c3b9f833f8a763182af4ffd3a6ae2745a1d5b89e7 --chmod=755 \
+    https://github.com/stopsopa/gitz/releases/download/v0.3.1/gitz-linux-arm64 \
+    /gitz
+
+# TARGETARCH is defined by docker for the platform the image is built for: amd64 | arm64
+FROM gitz-${TARGETARCH} AS gitz
+
+FROM debian:12.8-slim
+
+COPY --from=gitz /gitz /usr/local/bin/gitz
+```
+
+#### Using it in a container
+
+```dockerfile
+# gitz starts git for everything it does
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+```
+
+- **`gitz verify` needs no key**: the binary and `git` are everything a CI image needs.
+- Everything else (`gitz init` in a clone, `git add`, `git pull`) needs the key, and the key is in the ssh-agent
+  of the host: give the socket of that agent to the container and name the key by its fingerprint, then no key
+  file is needed inside ([the key](#the-key)):
+
+  ```sh
+  docker run -it \
+    -v "${SSH_AUTH_SOCK}:/ssh-agent" -e SSH_AUTH_SOCK="/ssh-agent" \
+    -e GITZ_SSH_KEY="SHA256:uy1Sqt1s..." \
+    ...
+  ```
+
+  Docker Desktop (macOS) has its own path for the agent of the host:
+  `-v /run/host-services/ssh-auth.sock:/ssh-agent`.
+- Don't put a private key in an image, and don't run `gitz init` in a `RUN` to bake decrypted files in:
+  they would stay plain in a layer of the image.
+
+#### Without BuildKit
+
+The same with what every docker can do - download, verify, in one `RUN` (it needs `curl` and `sha256sum` in the image;
+two spaces between the hash and the name of the file are required by `sha256sum -c`):
+
+```dockerfile
+RUN curl -fsSL -o /usr/local/bin/gitz https://github.com/stopsopa/gitz/releases/download/v0.3.1/gitz-linux-x64 \
+ && echo "ae44bb6eb74911a3beed3eb6f2894b050c869753e35497196b4cc2fa84415d2f  /usr/local/bin/gitz" | sha256sum -c - \
+ && chmod 755 /usr/local/bin/gitz
+```
+
 ### Development
 
 ```sh
@@ -660,9 +752,10 @@ What the script does:
 - it reads the paths from stdin one by one. A path whose extension is not wanted: `SKIP`.
   Else, for each file which was found: a path which is not in it yet is added, with a line
   `<file> ADD <path>`
-- where: **between the two lines `# gitz`** when the file has them, else at the end of the
-  file. Exactly two such lines or none: one, or three and more, is an error (exit code 1)
-  before anything is changed
+- where: always **between the two lines `# gitz`**, at the end of the paths which are already
+  there. A file without these lines gets the two of them at its end, with the path between
+  (only when there is a path to add). Exactly two such lines or none: one, or three and more,
+  is an error (exit code 1) before anything is changed
 - the files are looked for from the directory `gitz add` was run in, as they are written:
   run `gitz add` where the ignore files are, or put a `cd` at the top of the script
 
