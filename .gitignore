@@ -7,4 +7,6 @@
 
 # example/auto.sh, example/SUMMARY.md: everything they create
 /example/tmp/
+# example/rekey/REKEY.md: everything it creates
+/example/rekey/tmp/
 /__linked/

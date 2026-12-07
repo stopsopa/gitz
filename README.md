@@ -372,6 +372,9 @@ git commit -m "gitz rekey" && git push
 gitz status                                  # every stored version: the new fingerprint
 ```
 
+The whole thing to try by hand in a throwaway directory (two temporary keys, a local remote,
+a rekey, a fresh clone): [example/rekey/REKEY.md](example/rekey/REKEY.md).
+
 In this order: after `gitz rekey` git can't read the staged files with the old key any more.
 Every other clone: change `GITZ_SSH_KEY` there, load the new key, `git pull`.
 
