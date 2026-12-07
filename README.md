@@ -542,7 +542,7 @@ verifies its checksum and makes it executable.
 
 ```dockerfile
 # syntax=docker/dockerfile:1
-FROM debian:12.8-slim
+FROM debian:13.2-slim
 
 ADD --checksum=sha256:ae44bb6eb74911a3beed3eb6f2894b050c869753e35497196b4cc2fa84415d2f --chmod=755 \
     https://github.com/stopsopa/gitz/releases/download/v0.3.1/gitz-linux-x64 \
@@ -555,7 +555,8 @@ ADD --checksum=sha256:ae44bb6eb74911a3beed3eb6f2894b050c869753e35497196b4cc2fa84
   of the release (https://github.com/stopsopa/gitz/releases), in the table "SHA-256 Checksums" at its bottom.
   The example is `v0.3.1`, `gitz-linux-x64`; for arm64 it is
   `gitz-linux-arm64`, `c79c517eac7405956c52cd0c3b9f833f8a763182af4ffd3a6ae2745a1d5b89e7`.
-- **The image has to be a glibc one, glibc 2.34 or newer**: debian 12+, ubuntu 22.04+. The binary is linked
+- **The image has to be a glibc one, glibc 2.39 or newer**: debian 13+, ubuntu 24.04+ (in debian 12 the binary
+  of `v0.3.1` stops with `version GLIBC_2.39 not found`). The binary is linked
   dynamically (`libc.so.6`, `libgcc_s.so.1`), so it doesn't start in alpine (musl), in `scratch`, nor in
   distroless `static` / `base` (`cc` has both libraries).
 - `--chmod=755` is needed: a file added from a url gets the permissions `600`.
@@ -585,7 +586,7 @@ ADD --checksum=sha256:c79c517eac7405956c52cd0c3b9f833f8a763182af4ffd3a6ae2745a1d
 # TARGETARCH is defined by docker for the platform the image is built for: amd64 | arm64
 FROM gitz-${TARGETARCH} AS gitz
 
-FROM debian:12.8-slim
+FROM debian:13.2-slim
 
 COPY --from=gitz /gitz /usr/local/bin/gitz
 ```
