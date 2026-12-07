@@ -616,6 +616,8 @@ RUN apt-get update \
   `-v /run/host-services/ssh-auth.sock:/ssh-agent`.
 - Don't put a private key in an image, and don't run `gitz init` in a `RUN` to bake decrypted files in:
   they would stay plain in a layer of the image.
+- No agent of the host to give (a server, CI), only the key as a file: mount the key and start an agent
+  inside of the container, [DOCKER.md](DOCKER.md).
 
 #### Without BuildKit
 
@@ -647,6 +649,17 @@ checksum commands ready to copy (`bash/release_notes.sh`, preview:
 `xx "release notes preview" v0.1.0`).
 
 The plan this was built from: [PLAN.md](PLAN.md).
+
+Setups to decode the listed files where there is no terminal of yours:
+
+- [DOCKER.md](DOCKER.md): in any docker container. What the Dockerfile and the entrypoint need, so that a
+  mounted private ssh key is loaded into an ssh-agent inside of the container and `gitz init` decrypts
+- [GITHUB_ACTIONS.md](GITHUB_ACTIONS.md): in a workflow of GitHub Actions, the key as a secret of the repository
+- [example/git_in_docker/GIT_IN_DOCKER.md](example/git_in_docker/GIT_IN_DOCKER.md): for a machine without an
+  ssh-agent and without gitz. One image with git, gitz and an ssh-agent of its own; one or more pairs of ssh keys
+  are mounted and every command is run through it (`docker run ... gitz-git git clone ...`, `... gitz init`,
+  `... git push`). Tried by hand in a throwaway directory; then with your own keys and repositories:
+  [example/git_in_docker/DOCKER_GIT.md](example/git_in_docker/DOCKER_GIT.md)
 
 # GITZ_EVENT_ADD
 

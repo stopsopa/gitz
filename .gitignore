@@ -9,4 +9,6 @@
 /example/tmp/
 # example/rekey/REKEY.md: everything it creates
 /example/rekey/tmp/
+# example/git_in_docker/GIT_IN_DOCKER.md: everything it creates
+/example/git_in_docker/tmp/
 /__linked/
