@@ -658,7 +658,8 @@ Setups to decode the listed files where there is no terminal of yours:
 - [example/git_in_docker/GIT_IN_DOCKER.md](example/git_in_docker/GIT_IN_DOCKER.md): for a machine without an
   ssh-agent and without gitz. One image with git, gitz and an ssh-agent of its own; one or more pairs of ssh keys
   are mounted and every command is run through it (`docker run ... gitz-git git clone ...`, `... gitz init`,
-  `... git push`). Tried by hand in a throwaway directory; then with your own keys and repositories:
+  `... git push`). Tried by hand in a throwaway directory, from building the image to a rekey to another key;
+  then with your own keys and repositories:
   [example/git_in_docker/DOCKER_GIT.md](example/git_in_docker/DOCKER_GIT.md)
 
 # GITZ_EVENT_ADD

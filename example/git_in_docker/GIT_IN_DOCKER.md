@@ -4,7 +4,8 @@ One image with `git`, `gitz` and an ssh-agent of its own ([Dockerfile](Dockerfil
 [entrypoint.sh](entrypoint.sh)), for a machine which has no ssh-agent and no gitz: the private
 keys are mounted, the entrypoint loads them into the agent of the container and runs the
 given command. Here it is tried from the first command: build it, two temporary keys, a
-local "remote" repository, regular and encrypted files, push, a clone, a change in the clone.
+local "remote" repository, regular and encrypted files, push, a clone, a change in the clone,
+and at the end a rekey to a third key.
 Everything is created in `tmp/` next to this file (ignored by git) and can be deleted at any
 moment.
 
@@ -12,8 +13,8 @@ moment.
 container, the keys are only files which are mounted. The host only creates files and looks
 at them (`echo`, `cat`).
 
-Run all blocks **in one terminal**, top to bottom: they share the variables `T`, `KEY`, `DIR`
-and the function `dgit`. Needs docker and `ssh-keygen`.
+Run all blocks **in one terminal**, top to bottom: they share the variables `T`, `KEY`,
+`OTHER`, `DIR` and the function `dgit`. Needs docker and `ssh-keygen`.
 
 ## 0. Start clean
 
@@ -44,9 +45,11 @@ docker run --rm gitz-git gitz --version
 ssh-keygen -q -t ed25519 -N "" -C "git-in-docker-key1" -f "${T}/key1"
 ssh-keygen -q -t ed25519 -N "" -C "git-in-docker-key2" -f "${T}/key2"
 
-# KEY: the key gitz uses (mounted as /keys/gitz)
-# DIR: the directory below tmp/ the command runs in ("" = tmp/ itself)
+# KEY:   the key gitz uses (mounted as /keys/gitz)
+# OTHER: one more key for the agent of the container (mounted as /keys/other)
+# DIR:   the directory below tmp/ the command runs in ("" = tmp/ itself)
 KEY="${T}/key1"
+OTHER="${T}/key2"
 DIR=""
 
 # every git / gitz command below goes through this: one container for one command.
@@ -58,7 +61,7 @@ DIR=""
 dgit() {
   docker run --rm \
     -v "${KEY}:/keys/gitz:ro" \
-    -v "${T}/key2:/keys/other:ro" \
+    -v "${OTHER}:/keys/other:ro" \
     -v "${T}:/work" -w "/work/${DIR}" \
     -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
     -e GIT_AUTHOR_NAME="$(git config user.name)" -e GIT_AUTHOR_EMAIL="$(git config user.email)" \
@@ -183,7 +186,93 @@ dgit gitz init
 head -n 1 "${T}/c/.env"
 ```
 
-## 8. Clean up
+## 8. Rekey: a third key
+
+`gitz rekey` needs **both keys in the agent**: the current one to open the files, the new one
+to close them. Here that means both mounted: the current one as `/keys/gitz`, the new one as
+`/keys/other`.
+
+```sh
+# the third key pair: tmp/key3 + tmp/key3.pub
+ssh-keygen -q -t ed25519 -N "" -C "git-in-docker-key3" -f "${T}/key3"
+
+# key1 (the one the files are encrypted for) is the key of gitz again, key3 comes next to it
+KEY="${T}/key1"
+OTHER="${T}/key3"
+DIR="a"
+
+# check: "git-in-docker-key1" and "git-in-docker-key3"
+dgit ssh-add -l
+
+# the two fingerprints, to compare with what "gitz status" shows
+ssh-keygen -lf "${T}/key1.pub"
+ssh-keygen -lf "${T}/key3.pub"
+
+# before: every listed file "encrypted [fingerprint of key1]" on every level
+dgit gitz status
+```
+
+The rekey, then in this order: after it git can't read the staged files with the old key.
+
+```sh
+# every listed file encrypted again for key3 and staged. The new key by its path in the container
+dgit gitz rekey /keys/other
+
+# from now on key3 is the key of gitz (gitz printed: export GITZ_SSH_KEY="/keys/other".
+# Here the same is done by mounting key3 as /keys/gitz). key1 is not mounted any more
+KEY="${T}/key3"
+OTHER="${T}/key2"
+
+# a new file, encrypted with key3 from the start
+echo "new-secret" > "${T}/a/new.txt"
+dgit gitz add new.txt
+
+dgit git add .
+dgit git commit -q -m "rekey to key3, new.txt"
+dgit git push -q
+```
+
+After:
+
+```sh
+# every listed file, also new.txt: "encrypted [fingerprint of key3]" on every level
+dgit gitz status
+
+# the same in the remote: line 2 (#slot ...) has the fingerprint of key3
+cat "${T}/remote/.env"
+cat "${T}/remote/token.txt"
+cat "${T}/remote/new.txt"
+```
+
+A fresh clone, with key3 only:
+
+```sh
+DIR=""
+dgit git clone -q /work/remote d
+
+# prints: decrypted: .env, token.txt, new.txt
+DIR="d"
+dgit gitz init
+
+# the regular file, the two old files and the new one: all plain
+cat "${T}/d/README.md" "${T}/d/.env" "${T}/d/token.txt" "${T}/d/new.txt"
+```
+
+**The clones made before the rekey.** With gitz `v0.3.1` a clone whose files were already
+decrypted (`b`) can't `git pull` the rekeyed commit, with the new key, the old one, or both in
+the agent (`the stored version can't be opened with this key`): clone again, as above. A clone
+whose files were never decrypted (`c` of step 7) pulls and decrypts with key3:
+
+```sh
+# prints: gitz: decrypted: .env, new.txt, token.txt
+DIR="c"
+dgit git pull -q
+
+# plain now
+cat "${T}/c/.env"
+```
+
+## 9. Clean up
 
 ```sh
 cd "${T}/.."
