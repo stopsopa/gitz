@@ -92,7 +92,8 @@ used for it. Three levels:
 
 | How a plain file could get in | Stopped by |
 |---|---|
-| gitz misconfigured: no `GITZ_SSH_KEY`, key not in the agent, broken `gitz.sh`, no binary | filter: `git add` / `commit -a` fail (clean), `pull` / `checkout` / `merge` fail when they write a listed file (smudge) |
+| no `GITZ_SSH_KEY`, key not in the agent | filter: `git add` / `commit -a` of a listed file fail (clean), `pull` / `checkout` / `merge` fail when they write an encrypted file (smudge). A file which is not listed needs no key |
+| broken `gitz.sh`, no binary | filter: fails for every file |
 | `gitz.sh` edited by hand, or changed by a pull | filter: it reads the list on every run |
 | a file stored encrypted is no longer on the list (line deleted, file renamed or moved) | filter: clean refuses a file which is not listed while its stored version is encrypted. Only `gitz remove` allows it. Hook: a listed path which is missing in the commit blocks it |
 | listed, but stored plain (staged before it was listed, filter bypassed by plumbing or `git -c`) | hooks: every listed file in what is committed / pushed must be encrypted |

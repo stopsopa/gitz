@@ -8,7 +8,8 @@ situations in which that is not straightforward.
 - **gitz is not installed** (PATH without it): the `pre-commit` hook stops the commit and
   says that `gitz` was not found; `gitz init` started by its full path refuses, because git
   starts the filter and the hooks by the name `gitz`.
-- **`core.hooksPath`**: the hooks go where git looks for them.
+- **`core.hooksPath`**: the hooks go where git looks for them. `gitz status` warns that it
+  is set (exit code not changed by it), and fails when the hooks are not in that directory.
 - **Another filter in the repository** (a file with `filter=lfs`): init stops, because
   `* filter=gitz` would take that file away from its filter. Nothing is written.
 - **The template** of `gitz.sh`: a source which can't be read fails (no `gitz.sh` is left

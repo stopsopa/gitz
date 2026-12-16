@@ -716,6 +716,10 @@ pub fn status(args: &[String]) -> Result<i32, String> {
     } else {
         fine = line(false, format!("hooks: missing {}  ->  gitz init", join(&hooks))) && fine;
     }
+    // not an error (the line above says whether the hooks are there): it doesn't change the exit code
+    if let Some((value, origin)) = repo.hooks_path_setting() {
+        println!("{} core.hooksPath is set to >{value}< (in {origin}): git takes the hooks from there, not from .git/hooks", yellow_out("warn"));
+    }
     match gitz_in_path() {
         Ok(()) => {}
         Err(_) => fine = line(false, "command gitz is not in PATH: git can't start the filters and the hooks".to_string()) && fine,

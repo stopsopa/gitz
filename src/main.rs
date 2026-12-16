@@ -195,8 +195,9 @@ After that everything is plain git:
 
 Called by git, not by you: gitz filter-process, clean, smudge, textconv, merge, hook.
 
-A misconfigured gitz ({key} not defined, the key not in the ssh-agent, a broken
-gitz.sh) stops git add, commit, checkout, pull and push in a repository which lists files.
+Without the key ({key} not defined, or not in the ssh-agent) git add, commit, checkout
+and pull stop at a listed file; files which are not listed don't need it. git push needs it in a
+repository which lists files. A broken gitz.sh stops all of them.
 
 Environment variables (default: what gitz uses when nothing is defined, shell: what is
 defined in this shell, used by gitz: what this run works with; values are between > and <):

@@ -342,6 +342,11 @@ to gitz:
   `git clone`. Nothing of it comes with the clone (`.git` is never cloned), and before
   `gitz init` none of it exists: the listed files are then in the working directory as they
   are stored, encrypted
+- **`core.hooksPath`**: when it is set in git, `gitz status` shows a `warn` line with its value
+  and the file it is set in. It is not an error: the hooks of gitz work from any directory, and
+  the `hooks:` line says whether they are there. But when that directory is gone (an absolute path
+  and the repository was moved), git runs no hooks and says nothing: correct the path first,
+  then `gitz init`
 - **`gitz.sh` is the source of truth** for which files are encrypted: it is committed, so
   every clone has the same list. Everything shown here is local wiring derived from it. The
   lines of `.git/info/attributes` are generated (never edit them), and the filter reads
@@ -389,7 +394,8 @@ The goal: **a listed file never gets into git plain.**
 
 | What could go wrong | Stopped by |
 |---|---|
-| `GITZ_SSH_KEY` not defined, the key not in the ssh-agent, a broken `gitz.sh`, gitz not installed | the filter (`required`): `git add`, `git commit -a`, checkout and `git pull` fail with the reason. No flag of git skips it |
+| `GITZ_SSH_KEY` not defined, the key not in the ssh-agent | the filter (`required`): `git add`, `git commit -a`, checkout and `git pull` fail with the reason when they have to encrypt or decrypt a file. No flag of git skips it. Files which are not listed don't need the key |
+| a broken `gitz.sh`, gitz not installed | the filter, for every file: it can't be known which ones are listed |
 | `gitz.sh` edited by hand or changed by a pull | the filter reads the list in every git command |
 | a file stored encrypted leaves the list (line deleted, file renamed) | the filter refuses to store it plain; `pre-commit` stops a commit in which a listed path is missing |
 | `.git/info/attributes` or the filter in `.git/config` deleted | git stops calling the filter: `pre-commit` stops every commit and says `gitz init`; `gitz status` fails. The next checkout or pull writes the attributes again |

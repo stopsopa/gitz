@@ -23,9 +23,14 @@
  *     encrypted content                decrypted
  *     anything else                    passed as it is
  *
- * A misconfigured gitz stops git here: the list is not empty and GITZ_SSH_KEY is not defined
- * or its key is not in the ssh-agent, or gitz.sh is broken -> every file fails, and the filter
- * is "required", so the git command fails.
+ * The key is needed only where something is really encrypted or decrypted. A file which is not
+ * listed and not encrypted passes without it: when the filter fails during a checkout / restore,
+ * git has already deleted the old file, so a needless failure costs the user that file.
+ *
+ * A misconfigured gitz stops git here (the filter is "required", so the git command fails):
+ *   GITZ_SSH_KEY not defined, its key not in the ssh-agent   every file to encrypt / decrypt fails
+ *   gitz.sh is broken                                        every file fails: it can't be known
+ *                                                            which ones are listed
  */
 use std::collections::HashSet;
 use std::fs;
@@ -96,14 +101,6 @@ impl Engine {
             .clone()
     }
 
-    // There are files to protect: without a working key nothing goes through.
-    fn ready(&mut self) -> Result<(), String> {
-        if !self.list()?.is_empty() {
-            self.key()?;
-        }
-        Ok(())
-    }
-
     /**
      * The encrypted version of the file which git has now: the staged one, else the one of the
      * last commit. None: git has no encrypted version of it.
@@ -127,12 +124,12 @@ impl Engine {
         if path == CONFIG {
             return Ok(input.to_vec());
         }
-        self.ready()?;
+        // a broken gitz.sh stops everything
+        let listed = self.list()?.contains(path);
         // e.g. a clone before "gitz init": the working directory has the stored (encrypted) file
         if crypto::is_encrypted(input) {
             return Ok(input.to_vec());
         }
-        let listed = self.list()?.contains(path);
         let stored = self.stored(path)?;
         if listed {
             let key = self.key()?;
@@ -161,7 +158,8 @@ impl Engine {
             );
             return Ok(input.to_vec());
         }
-        self.ready()?;
+        // a broken gitz.sh stops everything
+        self.list()?;
         if !crypto::is_encrypted(input) {
             return Ok(input.to_vec());
         }

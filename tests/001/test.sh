@@ -52,7 +52,8 @@ test "--help: commands, and one block for each env var (no table)"
 
 # the block of one variable: its description, then default / shell / used by gitz
 # (the line length: with no variable defined, a value from the shell may be as long as it wants)
-COMMAND='GITZ_CONFIRM=false gitz --help | grep -A 4 "^GITZ_CONFIRM:"; GITZ_CONFIRM= gitz --help | grep -A 4 "^GITZ_CONFIRM:" | tail -n 3; GITZ_SSH_KEY= GITZ_TEMPLATE= SSH_AUTH_SOCK= GITZ_CHECK_RESTART= gitz --help | awk "length > 100" | wc -l | tr -d " "'
+# (from /: the help shows also .git/.env of the current repository, and this repository can have one)
+COMMAND='cd / && GITZ_CONFIRM=false gitz --help | grep -A 4 "^GITZ_CONFIRM:"; GITZ_CONFIRM= gitz --help | grep -A 4 "^GITZ_CONFIRM:" | tail -n 3; GITZ_SSH_KEY= GITZ_TEMPLATE= SSH_AUTH_SOCK= GITZ_CHECK_RESTART= gitz --help | awk "length > 100" | wc -l | tr -d " "'
 EXPECTED_STDOUT="GITZ_CONFIRM:
   false: gitz --update doesn't ask before replacing the binary
     default       : >true<
@@ -186,7 +187,7 @@ test "GITZ_SSH_KEY = path of the private key: git add encrypts with that key, st
 
 key_unload 1
 
-COMMAND='cd "${WORK}/a" && echo "more" >> README.md && GITZ_SSH_KEY="${WORK}/keys/alone" git add README.md 2>&1 | has "has to be loaded in the ssh-agent" "ssh-add \"${WORK}/keys/alone\""'
+COMMAND='cd "${WORK}/a" && echo "more" >> .env && GITZ_SSH_KEY="${WORK}/keys/alone" git add .env 2>&1 | has "has to be loaded in the ssh-agent" "ssh-add \"${WORK}/keys/alone\""'
 EXPECTED_STDOUT="has to be loaded in the ssh-agent
 ssh-add \"${WORK}/keys/alone\""
 EXPECTED_STDERR=""

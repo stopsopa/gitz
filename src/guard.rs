@@ -187,8 +187,16 @@ fn pre_commit(repo: &Repo) -> Result<i32, String> {
             "this commit: >{path}< is on the list of {CONFIG} but it is not in the commit (deleted? renamed? never added?)\n      the file was moved:     gitz add \"<new path>\" && gitz remove \"{path}\"\n      the file is gone:       gitz remove \"{path}\"\n      it was never added:     git add \"{path}\""
         ));
     }
-    if let Some(e) = key_problem() {
-        bad.push(format!("the key of gitz doesn't work: {e}"));
+    let staged: HashSet<String> = repo
+        .names(&["diff", "--cached", "--name-only", "-z"])
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    // the key matters only for a commit which changes a listed file
+    if report.listed.iter().any(|path| staged.contains(path)) {
+        if let Some(e) = key_problem() {
+            bad.push(format!("the key of gitz doesn't work: {e}"));
+        }
     }
     // the hook is still here, but what makes git call the filter is gone: git add stores plain
     if !repo.has_filter_for_all() || !repo.missing_settings().is_empty() {
@@ -207,11 +215,6 @@ fn pre_commit(repo: &Repo) -> Result<i32, String> {
         return Ok(1);
     }
 
-    let staged: HashSet<String> = repo
-        .names(&["diff", "--cached", "--name-only", "-z"])
-        .unwrap_or_default()
-        .into_iter()
-        .collect();
     let going: Vec<String> = report
         .encrypted
         .iter()

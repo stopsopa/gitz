@@ -109,6 +109,27 @@ EXPECTED_STDERR=""
 EXPECTED_CODE="0"
 test "core.hooksPath: the hooks are installed where git looks for them"
 
+COMMAND='cd "${WORK}/h" && gitz status | grep "core.hooksPath"; gitz status > /dev/null; echo "exit code: ${?}"'
+EXPECTED_STDOUT="warn core.hooksPath is set to >.myhooks< (in .git/config): git takes the hooks from there, not from .git/hooks
+exit code: 0"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "core.hooksPath is set: gitz status warns, the exit code stays 0"
+
+COMMAND='cd "${WORK}/h" && git config core.hooksPath .not-there && gitz status | has "FAIL hooks: missing pre-commit, pre-push, post-checkout, post-merge" "warn core.hooksPath is set to >.not-there<"; gitz status > /dev/null; echo "exit code: ${?}"'
+EXPECTED_STDOUT="FAIL hooks: missing pre-commit, pre-push, post-checkout, post-merge
+warn core.hooksPath is set to >.not-there<
+exit code: 1"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "core.hooksPath is a directory which doesn't exist: gitz status fails and warns"
+
+COMMAND='cd "${WORK}/h" && git config --unset core.hooksPath && gitz status | grep "core.hooksPath"'
+EXPECTED_STDOUT=""
+EXPECTED_STDERR=""
+EXPECTED_CODE="1"
+test "core.hooksPath is not set: gitz status doesn't mention it"
+
 # ---------- another filter in the repository ----------
 
 new_repo l

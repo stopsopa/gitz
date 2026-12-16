@@ -343,6 +343,17 @@ impl Repo {
     }
 
     /**
+     * core.hooksPath, when it is set anywhere (local, global, system): (value, where it is set).
+     * None: the standard, git takes the hooks from .git/hooks.
+     */
+    pub fn hooks_path_setting(&self) -> Option<(String, String)> {
+        // "<origin>\t<value>"
+        let line = self.git(&["config", "--show-origin", "--get", "core.hooksPath"]).ok()?;
+        let (origin, value) = line.split_once('\t')?;
+        Some((value.to_string(), origin.strip_prefix("file:").unwrap_or(origin).to_string()))
+    }
+
+    /**
      * The directory git takes hooks from, and for each hook of gitz: what is there
      * ("gitz", "missing", "not a hook of gitz") and whether an older hook is chained
      * (<name>.pre-gitz, called first).

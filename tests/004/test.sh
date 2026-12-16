@@ -45,6 +45,50 @@ STAGED_ENV="$(git -C "${WORK}/a" rev-parse :.env)"
 
 # ---------- the key is not in the agent ----------
 
+# git compares the listed files by their date only (a fresh one is read again, through the filter)
+function settle {
+  (
+    cd "${WORK}/a"
+    touch -t 202601010000 .env secrets/*
+    git update-index -q --refresh
+  ) || fail "settle failed"
+}
+
+settle
+key_unload 1
+
+# a file which is not listed has nothing to do with the key
+COMMAND='cd "${WORK}/a" && echo "more" >> README.md && git add README.md 2>&1 && git commit -q -m "readme without the key" 2>&1 && git log --format=%s -1 && kind a HEAD:README.md'
+EXPECTED_STDOUT="readme without the key
+plain"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "key not in the agent: a file which is not listed can be added and committed"
+
+COMMAND='cd "${WORK}/a" && cp README.md "${WORK}/readme.before" && echo "to discard" >> README.md && git restore README.md 2>&1 && cmp README.md "${WORK}/readme.before" && echo "restored"'
+EXPECTED_STDOUT="restored"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "key not in the agent: git restore of a file which is not listed works, the file is not lost"
+
+# staged with the key, the key is gone before the commit
+key_load 1
+printf 'A=7\n' > "${WORK}/a/.env"
+git -C "${WORK}/a" add .env
+settle
+key_unload 1
+
+COMMAND='cd "${WORK}/a" && git commit -q -m "x" 2>&1 | has "the key of gitz doesn'"'"'t work" "the commit is stopped"; git log --format=%s -1'
+EXPECTED_STDOUT="the key of gitz doesn't work
+the commit is stopped
+readme without the key"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "key not in the agent: a commit with a listed file is stopped by pre-commit"
+
+key_load 1
+git -C "${WORK}/a" reset -q --hard
+settle
 key_unload 1
 
 COMMAND='cd "${WORK}/a" && printf "A=1\nB=2\n" > .env && git add .env 2>&1 | has "has to be loaded in the ssh-agent" "ssh-add \"${WORK}/keys/key1\"" "fatal: .env: clean filter '"'"'gitz'"'"' failed"; [[ "$(git rev-parse :.env)" == "${STAGED_ENV}" ]] && echo "staged version not changed"'
@@ -59,18 +103,10 @@ test "key not in the agent: git add of a listed file fails, nothing is staged"
 COMMAND='cd "${WORK}/a" && git commit -q -am "x" 2>&1 | has "has to be loaded in the ssh-agent" "clean filter '"'"'gitz'"'"' failed"; git log --format=%s -1'
 EXPECTED_STDOUT="has to be loaded in the ssh-agent
 clean filter 'gitz' failed
-secrets"
+readme without the key"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
 test "key not in the agent: git commit -a fails, no commit is made"
-
-# also a file which is not listed: the repository lists files, so gitz has to work
-COMMAND='cd "${WORK}/a" && echo "more" >> README.md && git add README.md 2>&1 | has "has to be loaded in the ssh-agent" "fatal: README.md: clean filter '"'"'gitz'"'"' failed"'
-EXPECTED_STDOUT="has to be loaded in the ssh-agent
-fatal: README.md: clean filter 'gitz' failed"
-EXPECTED_STDERR=""
-EXPECTED_CODE="128"
-test "key not in the agent: git add of any file fails in a repository which lists files"
 
 COMMAND='cd "${WORK}/a" && rm .env && git checkout .env 2>&1 | has "has to be loaded in the ssh-agent" "smudge filter"; [[ -e .env ]] || echo "no .env was written"'
 EXPECTED_STDOUT="has to be loaded in the ssh-agent
@@ -84,12 +120,18 @@ test "key not in the agent: git checkout of a listed file fails, no encrypted fi
 
 key_load 1
 
-COMMAND='cd "${WORK}/a" && GITZ_SSH_KEY= git add README.md 2>&1 | has "env var GITZ_SSH_KEY is not defined" "fatal: README.md: clean filter '"'"'gitz'"'"' failed"'
+COMMAND='cd "${WORK}/a" && printf "A=2\n" > .env && GITZ_SSH_KEY= git add .env 2>&1 | has "env var GITZ_SSH_KEY is not defined" "fatal: .env: clean filter '"'"'gitz'"'"' failed"'
 EXPECTED_STDOUT="env var GITZ_SSH_KEY is not defined
-fatal: README.md: clean filter 'gitz' failed"
+fatal: .env: clean filter 'gitz' failed"
 EXPECTED_STDERR=""
 EXPECTED_CODE="128"
-test "GITZ_SSH_KEY not defined: git add fails"
+test "GITZ_SSH_KEY not defined: git add of a listed file fails"
+
+COMMAND='cd "${WORK}/a" && echo "more" >> README.md && GITZ_SSH_KEY= git add README.md 2>&1 && echo "added"'
+EXPECTED_STDOUT="added"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "GITZ_SSH_KEY not defined: git add of a file which is not listed works"
 
 # everything in order again: the same commands work
 COMMAND='cd "${WORK}/a" && git checkout .env 2>&1 && cat .env && git add README.md && git commit -q -m "readme" 2>&1 && git status --short && echo "clean"'
