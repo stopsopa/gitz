@@ -84,6 +84,7 @@ cat <<EEE
   xx ghrunner start        start the self-hosted GitHub Actions runner of this mac (user ghrunner),
   xx ghrunner stop         stop it, or say whether it runs (status). The job
   xx ghrunner status       "Build aarch64-apple-darwin" waits in the queue until it is started
+  xx ghrunner              a menu to choose one of the three
 
   Release: nothing to run here. Commits on main written as Conventional Commits (feat: / fix:)
   keep the pull request "chore(main): release x.y.z" up to date, merging it is the release.
@@ -152,7 +153,7 @@ set -e
 
 /bin/bash scripts/ghrunner.sh "\${@}"
 `,
-      description: `self-hosted GitHub Actions runner of this mac (builds aarch64-apple-darwin), run as user ghrunner through sudo. Argument: start | stop | status  [scripts/ghrunner.sh]`,
+      description: `self-hosted GitHub Actions runner of this mac (builds aarch64-apple-darwin), run as user ghrunner through sudo. Argument: start | stop | status, no argument: a menu to choose one  [scripts/ghrunner.sh]`,
     },
     ...setup,
   };

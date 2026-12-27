@@ -12,6 +12,11 @@
 #
 # usage (pwd doesn't matter), also as: xx ghrunner start | stop | status
 #
+#   /bin/bash scripts/ghrunner.sh
+#       no argument: a menu (bash/prompt/radio.sh) to choose status, start or stop with the
+#       arrows and enter; esc: nothing is done, exit code 1. Nobody to ask (stdin is not a
+#       terminal): status, the first and harmless option
+#
 #   /bin/bash scripts/ghrunner.sh start
 #       run.sh of the runner in the background, its output goes to <runner directory>/runner.log.
 #       Prints the end of that log and "runner started". Already running: says so, exit code 0
@@ -32,6 +37,22 @@
 # (macOS, ARM64), its "Download" and "Configure" lines run as user ghrunner.
 #
 
+_SHELL="$(ps -p $$ -o comm=)"; # bash || sh || zsh
+_SHELL="$(basename ${_SHELL//-/})"
+case ${_SHELL} in
+  zsh)
+    _DIR="$( cd "$( dirname "${(%):-%x}" )" && pwd -P )"
+    ;;
+  sh)
+    _DIR="$( cd "$( dirname "${0}" )" && pwd -P )"
+    ;;
+  *)
+    _DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd -P )"
+    ;;
+esac
+
+_ROOT="$(cd "${_DIR}/.." && pwd)"
+
 GREEN=$'\033[32m'
 YELLOW=$'\033[33m'
 RESET=$'\033[0m'
@@ -39,6 +60,22 @@ RESET=$'\033[0m'
 GHRUNNER_USER="${GHRUNNER_USER:-ghrunner}"
 GHRUNNER_DIR="${GHRUNNER_DIR:-/Users/${GHRUNNER_USER}/actions-runner}"
 ACTION="${1}"
+
+# no argument: ask
+if [[ -z "${ACTION}" ]]; then
+  ACTION="$(/bin/bash "${_ROOT}/bash/prompt/radio.sh" --list <(cat <<EEE
+status: is the runner running on this mac, and what GitHub says
+start: start it in the background (sudo asks for your password)
+stop: stop it, a job which is running on it right now is lost (sudo asks for your password)
+EEE
+))"
+  STATUS="${?}"
+
+  if [[ "${STATUS}" != "0" ]]; then
+    echo "${0} error: nothing chosen in the menu, exit code >${STATUS}<"
+    exit 1
+  fi
+fi
 
 # exit code 0: the runner program of that user is running
 function running {
