@@ -67,8 +67,10 @@ jobs:
       matrix:
         # artifact_name: the same names src/update.rs looks for (fn asset)
         include:
+          # self-hosted: the mac of the maintainer (GitHub's macos runners were often not
+          # available). It has to be running when this job starts: xx ghrunner start
           - target: aarch64-apple-darwin
-            os: macos-latest
+            os: [self-hosted, macOS, ARM64]
             artifact_name: gitz-darwin-arm64
             arm_linker: false
           - target: x86_64-unknown-linux-gnu
