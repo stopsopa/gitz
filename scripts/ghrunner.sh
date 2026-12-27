@@ -291,6 +291,10 @@ function runner_status {
 
   # the page of GitHub with the runners of this repository
   echo "  $(gh api "repos/{owner}/{repo}" --jq '.html_url')/settings/actions/runners"
+
+  # how the user of the runner and the runner itself were set up
+  echo "setup guide:"
+  echo "  https://github.com/stopsopa/gitz/blob/main/runner.md"
 }
 
 # one action by its name, exit code of that action
