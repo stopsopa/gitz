@@ -18,3 +18,19 @@
 
 GITZ_LIST=(
 )
+
+# GITZ_ENV: env files which are committed with only their VALUES encrypted (the names of the
+# variables, the comments and the layout stay readable). Pairs "plain file::encrypted file":
+#
+#   gitz encrypt [<file>...]            plain file -> encrypted file
+#   gitz decrypt [<file>...]            encrypted file -> plain file
+#   gitz --help                         an example of a pair, and everything else about it
+#
+#   - the plain file stays on this machine (ignored by git), the encrypted one is committed
+#   - which variables are encrypted: those whose name matches the mask, a regular expression
+#     which is the value of a variable of that env file, e.g. a line ENCODEMASK="/^SECRET_/"
+#   - GITZ_MASK="ENCODEMASK": the name of that variable (optional, ENCODEMASK is the default)
+#   - nothing of it is automatic: these two commands are yours to run
+
+GITZ_ENV=(
+)

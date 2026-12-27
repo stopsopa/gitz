@@ -203,7 +203,7 @@ fn normalize(path: &Path) -> PathBuf {
 }
 
 // an argument (relative to the current directory, or absolute) -> path relative to the root of the repository
-fn in_repo(repo: &Repo, cwd: &Path, arg: &str) -> Result<String, String> {
+pub fn in_repo(repo: &Repo, cwd: &Path, arg: &str) -> Result<String, String> {
     let absolute = normalize(&cwd.join(arg));
     let root = fs::canonicalize(&repo.root).unwrap_or_else(|_| repo.root.clone());
     // the directory of the file is resolved (symlinks), the file itself is not: it may be gone
@@ -727,6 +727,9 @@ pub fn status(args: &[String]) -> Result<i32, String> {
 
     fine = connection(&repo, &list) && fine;
 
+    // the pairs of GITZ_ENV: said, never a reason for exit code 1
+    crate::envcmd::status(&repo, key.as_ref());
+
     if list.is_empty() {
         return Ok(if fine { 0 } else { 1 });
     }
@@ -802,7 +805,9 @@ pub fn rekey(args: &[String]) -> Result<i32, String> {
     crypto::check_agent(&new)?;
 
     let list = config::load(&repo.root)?.unwrap_or_default();
-    if list.is_empty() {
+    // GITZ_ENV: the files with encrypted values, opened with the old key and encrypted with the new one
+    let env = crate::envcmd::rekey_prepare(&repo, &old, &new)?;
+    if list.is_empty() && env.prepared.is_empty() && env.skipped.is_empty() {
         return Err(format!("nothing is listed in {CONFIG}"));
     }
 
@@ -845,10 +850,13 @@ pub fn rekey(args: &[String]) -> Result<i32, String> {
         seen.insert(path.clone());
         println!("{}", green_out(&format!("rekeyed, staged: {path}")));
     }
-    for line in &skipped {
+    for line in crate::envcmd::rekey_write(&repo, &env)? {
+        println!("{}", green_out(&line));
+    }
+    for line in skipped.iter().chain(&env.skipped) {
         println!("skipped: {line}");
     }
-    if prepared.is_empty() {
+    if prepared.is_empty() && env.prepared.is_empty() {
         println!("nothing to rekey");
         return Ok(0);
     }
@@ -860,7 +868,11 @@ pub fn rekey(args: &[String]) -> Result<i32, String> {
         println!("--rewrap-only: only the key lines changed. Whoever had the old key still has the data key of these files.");
     }
     println!();
-    println!("The staged versions are for the new key now, the working directory was not touched.");
+    if env.prepared.is_empty() {
+        println!("The staged versions are for the new key now, the working directory was not touched.");
+    } else {
+        println!("The staged versions are for the new key now. In the working directory only the encrypted files of GITZ_ENV were written again (the plain files were not touched).");
+    }
     println!("Next, in this order (git can't read the staged files with the old key any more):");
     println!("    export {ENV_KEY}=\"{value}\"       (and in the startup file of your shell)");
     println!("    git commit -m \"gitz rekey\"");

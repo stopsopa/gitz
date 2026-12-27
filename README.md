@@ -418,6 +418,58 @@ Two more things to know:
   other filter (git-lfs, git-crypt) can be used in the same repository: `gitz init` stops
   when it finds one
 
+## 9. Env files with encrypted values: GITZ_ENV
+
+A file of `GITZ_LIST` is encrypted as a whole: in git it is unreadable from the first to the last line. `GITZ_ENV` is for env files which should stay **readable in git but for their secrets**: names of the variables, comments and the layout are plain, only values are encrypted. It is what [securenv](https://github.com/stopsopa/securenv) does, compiled into gitz, with the password made from the key of `GITZ_SSH_KEY`.
+
+A second list in `gitz.sh`, pairs `"plain file::encrypted file"`:
+
+```bash
+GITZ_LIST=(
+    "secrets/token.txt"
+)
+
+GITZ_ENV=(
+    ".env::.env.enc"
+    "config/prod.env::config/prod.env.enc"
+)
+
+# optional, ENCODEMASK is the default
+GITZ_MASK="ENCODEMASK"
+```
+
+```sh
+gitz encrypt                 # every pair:  .env     -> .env.enc
+gitz decrypt                 # every pair:  .env.enc -> .env       (after a clone or a pull)
+gitz encrypt .env            # only the pairs of the given files (either file of a pair names it)
+gitz decrypt config/prod.env.enc
+```
+
+It is the same as these, where `${PASSWORD}` is what gitz makes from the key:
+
+```sh
+securenv encrypt .env .env.enc --mask ENCODEMASK --password="${PASSWORD}"
+securenv decrypt .env.enc .env --mask ENCODEMASK --password="${PASSWORD}"
+```
+
+```sh
+# .env (stays on your machine: put it into .gitignore)      # .env.enc (committed)
+ENCODEMASK="/^SECRET_/"                                     ENCODEMASK="/^SECRET_/"
+DB_HOST="localhost"                                         DB_HOST="localhost"
+SECRET_KEY='abc' # inline comment                           SECRET_KEY="securenv:AzjD7eyL1nao5/ZK..."
+## a comment with two #                                     ## securenv:A17QNcu5iHr91M12..."
+```
+
+- **What is encrypted**: the value of every variable whose **name** matches the mask, as it is (quotes, an inline comment, all lines of a quoted value which spans lines), and every comment line which starts with `##`. Decrypted, it comes back byte for byte.
+- **The mask** is a regular expression, the value of a variable of that env file (`ENCODEMASK`, or the name given in `GITZ_MASK`), else of the environment. It can be written between slashes, and `<dollar>` in it means `$`. No such variable: an error. A mask which matches its own variable is refused (encrypted, nothing could be decrypted with it).
+- **The password** is not stored and not asked for: the ssh-agent signs a fixed text with the key of `GITZ_SSH_KEY` and gitz puts the signature through HKDF, the way the files of `GITZ_LIST` get their key. The same key in another clone gives the same password. Another key can't decrypt.
+- **Deterministic**: the same file gives the same encrypted file, and one edited value changes one line: clean diffs in git. The price: who sees two versions sees *that* a value did not change.
+- **Nothing is automatic and nothing is staged.** `.env.enc` is an ordinary file: `git add`, `commit`, `push`, `pull` as always, and `gitz encrypt` / `gitz decrypt` are yours to run. `gitz decrypt` overwrites the plain file.
+- `gitz status` lists the pairs: `in sync`, `DIFFERENT`, or which file is missing (it never changes its exit code).
+- `gitz rekey <new key>` writes the encrypted files of the pairs again for the new key (another key is another password), and stages them when git tracks them.
+- A plain file which git tracks gets a warning from `gitz encrypt` and `gitz status`: it belongs into `.gitignore` (or on `GITZ_LIST`, then git stores it encrypted as a whole).
+- A broken `GITZ_ENV` or `GITZ_MASK` is a broken `gitz.sh`: every command says it and git is stopped, like with a broken `GITZ_LIST`.
+
 ## Reference
 
 ### Commands
@@ -429,7 +481,9 @@ Two more things to know:
 | `gitz remove <file>...` | takes the files off the list: only `gitz.sh` is changed, nothing is staged. Staged afterwards, a file is stored plain from that commit on (the older commits keep the encrypted versions) |
 | `gitz status` | the setup, then every listed file on four levels (working directory, staged, last commit, remote) with the key it is encrypted for. Exit code 1 when something is wrong |
 | `gitz verify [<commit or range>...]` | exit code 1 when a listed file is stored plain. No key needed |
-| `gitz rekey <new key> [--rewrap-only]` | every listed file staged for the new key |
+| `gitz rekey <new key> [--rewrap-only]` | every listed file staged for the new key. The encrypted files of [`GITZ_ENV`](#9-env-files-with-encrypted-values-gitz_env) are written again for it too (and staged when git tracks them) |
+| `gitz encrypt [<file>...]` | [`GITZ_ENV`](#9-env-files-with-encrypted-values-gitz_env): plain file -> file with encrypted values, every pair or the pairs of the given files |
+| `gitz decrypt [<file>...]` | the other way: encrypted file -> plain file (overwritten, mode `0600`) |
 | `gitz --env [export]` | the variables of gitz which are defined, as `NAME=value` lines (`export NAME=value`), after the [env file](#env-file-of-a-repository-gitenv-env) was applied |
 | `gitz --help`, `--version` | |
 | `gitz --update [<tag> \| --check]` | see [update](#update) |

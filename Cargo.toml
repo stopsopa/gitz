@@ -13,6 +13,16 @@ path = "src/main.rs"
 # Not downloaded by cargo: /bin/bash compile.sh clones that repository to __linked/encrypt first.
 ssenc = { path = "__linked/encrypt/rust" }
 
+# GITZ_ENV (src/envcrypt.rs): the format of https://github.com/stopsopa/securenv, byte for byte.
+# AES-256-GCM-SIV (RFC 8452): deterministic, safe with a fixed nonce
+aes-gcm-siv = "0.11"
+# SHA-256: the salt of a variable name. SHA-512: what the ssh-agent signs for the password
+sha2 = "0.10"
+# the mask (which variables are encrypted) is a regular expression
+regex = "1"
+# an encrypted value is "securenv:<base64>"
+base64 = "0.22"
+
 [profile.release]
 opt-level = 3
 strip = true

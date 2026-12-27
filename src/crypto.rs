@@ -311,6 +311,65 @@ pub fn rekey(encrypted: &[u8], old: &KeyRef, new: &KeyRef, rewrap: bool) -> Resu
         })
 }
 
+// ------------------------------------------------------------------------- GITZ_ENV
+
+// what the agent signs for the password of GITZ_ENV. Another namespace than the one of the
+// files of GITZ_LIST ("ssenc-v1@stopsopa"): a signature made for one is useless for the other
+const ENV_NAMESPACE: &[u8] = b"gitz-env-v1@stopsopa";
+const ENV_MESSAGE: &[u8] = b"gitz env password";
+
+/**
+ * The password of GITZ_ENV (gitz encrypt, gitz decrypt): made from the key of the ssh-agent the
+ * same way the encryption of the files of GITZ_LIST gets its key, a signature of the agent put
+ * through HKDF. Nothing is stored and nothing is asked: whoever has the key in the agent has
+ * the password, in every clone the same one.
+ *
+ *   signature = what the agent signs with the key, in the layout of "ssh-keygen -Y sign":
+ *               "SSHSIG" + string("gitz-env-v1@stopsopa") + string("") + string("sha512")
+ *               + string(SHA-512("gitz env password"))
+ *   password  = base64url(HKDF-SHA-256(signature, info = "gitz/env-password/v1"))   43 characters
+ *
+ * ssh-ed25519 and ssh-rsa sign the same data always the same way: the password never changes
+ * for a key. Another key (gitz rekey): another password.
+ */
+pub fn env_password(key: &KeyRef) -> Result<String, String> {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+    use sha2::{Digest, Sha512};
+
+    let mut data = b"SSHSIG".to_vec();
+    data.extend_from_slice(&crate::agent::wire(ENV_NAMESPACE));
+    data.extend_from_slice(&crate::agent::wire(b""));
+    data.extend_from_slice(&crate::agent::wire(b"sha512"));
+    data.extend_from_slice(&crate::agent::wire(&Sha512::digest(ENV_MESSAGE)));
+
+    let (kind, signature) = crate::agent::sign(&key.fingerprint, &data).map_err(|e| {
+        format!(
+            "{e}\n  the key of {} ({}) has to be loaded in the ssh-agent:\n    {}\n  check: ssh-add -l",
+            key.name,
+            key.fingerprint,
+            key.ssh_add()
+        )
+    })?;
+    // only these two give the same signature every time
+    let expected: &[u8] = match kind.as_str() {
+        "ssh-ed25519" => b"ssh-ed25519",
+        "ssh-rsa" => b"rsa-sha2-512",
+        other => {
+            return Err(format!(
+                "{}: key type >{other}< is not supported, only ssh-ed25519 and ssh-rsa (their signatures are deterministic)",
+                key.name
+            ))
+        }
+    };
+    let whole = crate::agent::read_wire(&signature, 0)
+        .and_then(|(algorithm, next)| crate::agent::read_wire(&signature, next).map(|(_, end)| (algorithm, end)))
+        .is_some_and(|(algorithm, end)| end == signature.len() && algorithm == expected);
+    if !whole {
+        return Err("the ssh-agent returned an unexpected signature".to_string());
+    }
+    Ok(URL_SAFE_NO_PAD.encode(ssenc::prim::hkdf32(&signature, None, b"gitz/env-password/v1")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
