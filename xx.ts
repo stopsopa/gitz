@@ -148,96 +148,11 @@ rm -rf "\${TMP:?}"
     },
     [`ghrunner`]: {
       command: `
-# The self-hosted GitHub Actions runner of this mac: it does the job "Build aarch64-apple-darwin"
-# of .github/workflows/build.yml. It lives in the home of a separate macOS user (ghrunner), so
-# a job can't reach the files and the ssh-agent of the user who works here. This command is run
-# by that working user: sudo starts and stops the runner as ghrunner (sudo asks for YOUR password).
-#
-#   xx ghrunner start      run.sh in the background, output in <runner directory>/runner.log
-#   xx ghrunner stop       stop it (a job which is running on it is lost)
-#   xx ghrunner status     is it running here, the end of its log, and what GitHub says
-#
-# GHRUNNER_USER (default: ghrunner), GHRUNNER_DIR (default: /Users/<user>/actions-runner)
+set -e
 
-GHRUNNER_USER="\${GHRUNNER_USER:-ghrunner}"
-GHRUNNER_DIR="\${GHRUNNER_DIR:-/Users/\${GHRUNNER_USER}/actions-runner}"
-ACTION="\${1}"
-
-# 0: the runner program of that user is running
-function running {
-  pgrep -u "\${GHRUNNER_USER}" -f "Runner.Listener" > /dev/null 2>&1
-}
-
-function log_tail {
-  sudo -u "\${GHRUNNER_USER}" tail -n 5 "\${GHRUNNER_DIR}/runner.log" 2> /dev/null
-}
-
-case "\${ACTION}" in
-  start)
-    if running; then
-      echo "runner of user >\${GHRUNNER_USER}< is already running"
-      exit 0
-    fi
-    sudo -u "\${GHRUNNER_USER}" -H /bin/bash -c "cd '\${GHRUNNER_DIR}' && nohup ./run.sh > runner.log 2>&1 < /dev/null &"
-    STATUS="\${?}"
-    if [[ "\${STATUS}" != "0" ]]; then
-      echo "\${0} error: can't start run.sh as user GHRUNNER_USER=>\${GHRUNNER_USER}< in GHRUNNER_DIR=>\${GHRUNNER_DIR}<, exit code >\${STATUS}<"
-      exit 1
-    fi
-    # it needs a few seconds to connect
-    for I in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-      if log_tail | grep -q "Listening for Jobs"; then
-        break
-      fi
-      sleep 1
-    done
-    if running; then
-      log_tail
-      echo "${GREEN}runner started${RESET} (log: \${GHRUNNER_DIR}/runner.log)"
-    else
-      log_tail
-      echo "\${0} error: the runner is not running after the start, see the lines of >\${GHRUNNER_DIR}/runner.log< above"
-      exit 1
-    fi
-    ;;
-  stop)
-    if running; then
-      # run.sh and run-helper.sh first: they would start the runner program again
-      sudo -u "\${GHRUNNER_USER}" pkill -u "\${GHRUNNER_USER}" -f "run.sh"
-      sudo -u "\${GHRUNNER_USER}" pkill -u "\${GHRUNNER_USER}" -f "run-helper.sh"
-      sudo -u "\${GHRUNNER_USER}" pkill -INT -u "\${GHRUNNER_USER}" -f "Runner.Listener"
-      for I in 1 2 3 4 5 6 7 8 9 10; do
-        if running; then
-          sleep 1
-        else
-          break
-        fi
-      done
-      if running; then
-        echo "\${0} error: the runner of user GHRUNNER_USER=>\${GHRUNNER_USER}< is still running after 10 seconds"
-        exit 1
-      fi
-      echo "${YELLOW}runner stopped${RESET}"
-    else
-      echo "runner of user >\${GHRUNNER_USER}< is not running"
-    fi
-    ;;
-  status)
-    if running; then
-      echo "${GREEN}running${RESET} on this mac as user >\${GHRUNNER_USER}<"
-    else
-      echo "${YELLOW}not running${RESET} on this mac (xx ghrunner start)"
-    fi
-    echo "GitHub says:"
-    gh api "repos/{owner}/{repo}/actions/runners" --jq '.runners[] | "  \\(.name)  status=\\(.status)  busy=\\(.busy)"'
-    ;;
-  *)
-    echo "\${0} error: unknown action >\${ACTION}<, use: xx ghrunner start | stop | status"
-    exit 1
-    ;;
-esac
+/bin/bash scripts/ghrunner.sh "\${@}"
 `,
-      description: `self-hosted GitHub Actions runner of this mac (builds aarch64-apple-darwin), run as user ghrunner through sudo. Argument: start | stop | status`,
+      description: `self-hosted GitHub Actions runner of this mac (builds aarch64-apple-darwin), run as user ghrunner through sudo. Argument: start | stop | status  [scripts/ghrunner.sh]`,
     },
     ...setup,
   };
