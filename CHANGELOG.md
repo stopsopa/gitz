@@ -2,6 +2,22 @@
 
 Written by [release-please](https://github.com/googleapis/release-please) from the commit messages: a new section is added on top when the release pull request is merged, the same text is the top of the GitHub release page. See [RELEASE.md](RELEASE.md). The sections up to `v0.0.4` were written by hand, and `v0.1.0` - `v0.3.2` have none: see their [release pages](https://github.com/stopsopa/gitz/releases).
 
+## [0.7.0](https://github.com/stopsopa/gitz/compare/v0.6.0...v0.7.0) (2026-12-27)
+
+
+### Features
+
+* **xx:** keep the ghrunner menu open until esc ([fffd9c4](https://github.com/stopsopa/gitz/commit/fffd9c4b1eb6265da2587375e500f34fca8dbf04))
+* **xx:** stop the self-hosted runner after idle minutes ([5cc1c81](https://github.com/stopsopa/gitz/commit/5cc1c81e5c7d7b02a98790f29f7999ce84f66411))
+
+
+### Bug Fixes
+
+* **ci:** skip the cargo cache on the self-hosted runner ([ba93dbf](https://github.com/stopsopa/gitz/commit/ba93dbf430b48d224d9f26a2d9306ed9bcfd5cad))
+* **xx:** say how to start the runner by hand when start fails ([1210d3a](https://github.com/stopsopa/gitz/commit/1210d3a662a358e4f669fc97db965f76c03ff578))
+* **xx:** start the runner without nohup ([5c9baba](https://github.com/stopsopa/gitz/commit/5c9baba2c15e9f1e66cb17855286b914b18ada75))
+* **xx:** stop the runner with the term signal, then kill ([799f4c0](https://github.com/stopsopa/gitz/commit/799f4c0190c20efa21ea47e58134d6415f903983))
+
 ## [0.6.0](https://github.com/stopsopa/gitz/compare/v0.5.0...v0.6.0) (2026-12-27)
 
 
