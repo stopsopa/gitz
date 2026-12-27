@@ -25,7 +25,8 @@
 #       stops it (a job which is running on it right now is lost). Not running: says so, exit code 0
 #
 #   /bin/bash scripts/ghrunner.sh status
-#       is it running on this mac, and what GitHub says about the runners of this repository
+#       is it running on this mac, what GitHub says about the runners of this repository, and
+#       the link to the page of GitHub which lists them (.../settings/actions/runners)
 #       (needs gh, logged in; run inside of the repository)
 #
 # Env vars (all optional):
@@ -61,14 +62,14 @@ GHRUNNER_USER="${GHRUNNER_USER:-ghrunner}"
 GHRUNNER_DIR="${GHRUNNER_DIR:-/Users/${GHRUNNER_USER}/actions-runner}"
 ACTION="${1}"
 
-# no argument: ask
+# no argument: ask. status is the first one and the one selected when the menu opens
 if [[ -z "${ACTION}" ]]; then
   ACTION="$(/bin/bash "${_ROOT}/bash/prompt/radio.sh" --list <(cat <<EEE
 status: is the runner running on this mac, and what GitHub says
 start: start it in the background (sudo asks for your password)
 stop: stop it, a job which is running on it right now is lost (sudo asks for your password)
 EEE
-))"
+) --preselected <(echo "status"))"
   STATUS="${?}"
 
   if [[ "${STATUS}" != "0" ]]; then
@@ -153,6 +154,9 @@ case "${ACTION}" in
 
     echo "GitHub says:"
     gh api "repos/{owner}/{repo}/actions/runners" --jq '.runners[] | "  \(.name)  status=\(.status)  busy=\(.busy)"'
+
+    # the page of GitHub with the runners of this repository
+    echo "  $(gh api "repos/{owner}/{repo}" --jq '.html_url')/settings/actions/runners"
     ;;
   *)
     echo "${0} error: unknown action >${ACTION}<, use: start | stop | status"
