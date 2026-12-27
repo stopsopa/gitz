@@ -322,10 +322,12 @@ key_unload 2
 
 # ---------- a broken GITZ_ENV is a broken gitz.sh ----------
 
+# (git add of a NEW file below: git gives a file to the filter only when it has to read it, and
+# a file which did not change since it was staged is often not read at all, depending on timestamps)
 cp "${WORK}/a/gitz.sh" "${WORK}/gitz.sh.saved"
 sed -i.bak 's/"\.env::\.env\.enc"/".env"/' "${WORK}/a/gitz.sh" && rm "${WORK}/a/gitz.sh.bak"
 
-COMMAND='cd "${WORK}/a" && gitz encrypt 2>&1 | has "gitz error: gitz.sh: line" "GITZ_ENV: >.env< is not a pair: \"plain file::encrypted file\", e.g. \".env::.env.enc\""; gitz status 2>&1 | has "FAIL gitz.sh: line"; git add README.md 2>&1 | has "is not a pair"'
+COMMAND='cd "${WORK}/a" && gitz encrypt 2>&1 | has "gitz error: gitz.sh: line" "GITZ_ENV: >.env< is not a pair: \"plain file::encrypted file\", e.g. \".env::.env.enc\""; gitz status 2>&1 | has "FAIL gitz.sh: line"; echo "new" > probe.txt; git add probe.txt 2>&1 | has "is not a pair"'
 EXPECTED_STDOUT="gitz error: gitz.sh: line
 GITZ_ENV: >.env< is not a pair: \"plain file::encrypted file\", e.g. \".env::.env.enc\"
 FAIL gitz.sh: line
