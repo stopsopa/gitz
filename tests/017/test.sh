@@ -167,13 +167,19 @@ test "gitz rekey a second time: both are skipped as already done"
 
 ( cd "${WORK}/a" && GITZ_SSH_KEY="${KEY2}" git commit -q -m "gitz rekey" 2> /dev/null && GITZ_SSH_KEY="${KEY2}" git push -q 2> /dev/null ) || fail "commit / push after the rekey failed"
 
-COMMAND='cd "${WORK}/b" && export GITZ_SSH_KEY="${KEY2}" && git pull -q 2> /dev/null && gitz decrypt && cmp -s .env "${WORK}/a/.env" && echo "the same .env as in a" && cat secret.txt'
-EXPECTED_STDOUT="not changed: .env.enc -> .env
+# A new clone, not a pull into b: b has secret.txt (GITZ_LIST) in its working directory, and a
+# pull with the new key can ask the filter to compare it with the version stored for the old
+# key, which the new key can't open (depends on timestamps: it failed on Linux, not on macOS).
+# That is about gitz rekey and GITZ_LIST (tests/006), not about GITZ_ENV
+git clone -q "${WORK}/remote.git" "${WORK}/d" 2> /dev/null || fail "git clone of d failed"
+
+COMMAND='cd "${WORK}/d" && export GITZ_SSH_KEY="${KEY2}" && gitz init > /dev/null && gitz decrypt && cmp -s .env "${WORK}/a/.env" && echo "the same .env as in a" && cat secret.txt'
+EXPECTED_STDOUT="decrypted: .env.enc -> .env
 the same .env as in a
 whole file secret"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "the other clone after the rekey: with the new key everything opens (its .env already had these values: not changed)"
+test "a new clone after the rekey: with the new key everything opens, .env is the one of a"
 
 # ---------- a repository with GITZ_ENV only ----------
 

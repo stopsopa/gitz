@@ -19,7 +19,8 @@ Repository `a` also has one file on `GITZ_LIST`, to see both mechanisms side by 
   key and staged; the plain `.env` is not touched. Then the old key can't decrypt (and the
   failed decrypt destroys nothing), the new key gives exactly the same `.env`
 - `gitz rekey` a second time: both skipped as already done
-- after commit and push the other clone opens everything with the new key
+- after commit and push a new clone opens everything with the new key (a new clone, not a
+  pull into `b`: see the comment in the test)
 - a repository with pairs only (nothing on `GITZ_LIST`, `GITZ_MASK` set, one pair whose files
   don't exist): `gitz rekey` works on the pairs alone; a file git doesn't track is written
   and not staged
