@@ -90,8 +90,12 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
-      # compiled crates of the previous run: the build is the slow part of this job
+      # compiled crates of the previous run: the build is the slow part of this job.
+      # Not on the self-hosted runner: when it saves the cache on macOS this action runs
+      # "sudo /usr/sbin/purge", the user of the runner has no sudo, so it waited at "Password:"
+      # until the timeout cancelled the job. That machine keeps ~/.cargo between runs anyway
       - name: Cache cargo
+        if: runner.environment == 'github-hosted'
         uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
