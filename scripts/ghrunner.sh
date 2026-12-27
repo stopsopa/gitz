@@ -128,7 +128,10 @@ while true; do
     # run.sh and run-helper.sh first: they would start the runner program again
     pkill -u "${ME}" -f "run.sh"
     pkill -u "${ME}" -f "run-helper.sh"
-    pkill -INT -u "${ME}" -f "Runner.Listener"
+    # TERM, not INT: started in the background the runner ignores the interrupt signal
+    pkill -TERM -u "${ME}" -f "Runner.Listener"
+    sleep 10
+    pkill -KILL -u "${ME}" -f "Runner.Listener"
     exit 0
   fi
 done
@@ -239,7 +242,9 @@ function runner_stop {
     sudo -u "${GHRUNNER_USER}" pkill -u "${GHRUNNER_USER}" -f "${WATCHDOG_NAME}"
     sudo -u "${GHRUNNER_USER}" pkill -u "${GHRUNNER_USER}" -f "run.sh"
     sudo -u "${GHRUNNER_USER}" pkill -u "${GHRUNNER_USER}" -f "run-helper.sh"
-    sudo -u "${GHRUNNER_USER}" pkill -INT -u "${GHRUNNER_USER}" -f "Runner.Listener"
+    # TERM, not INT: a program started in the background by a script (how "start" does it)
+    # ignores the interrupt signal, the runner never saw it and kept running
+    sudo -u "${GHRUNNER_USER}" pkill -TERM -u "${GHRUNNER_USER}" -f "Runner.Listener"
 
     for I in 1 2 3 4 5 6 7 8 9 10; do
       if running; then
@@ -249,8 +254,14 @@ function runner_stop {
       fi
     done
 
+    # it didn't end by itself: no more asking
     if running; then
-      echo "${0} error: the runner of user GHRUNNER_USER=>${GHRUNNER_USER}< is still running after 10 seconds"
+      sudo -u "${GHRUNNER_USER}" pkill -KILL -u "${GHRUNNER_USER}" -f "Runner.Listener"
+      sleep 1
+    fi
+
+    if running; then
+      echo "${0} error: the runner of user GHRUNNER_USER=>${GHRUNNER_USER}< is still running, also after the kill signal"
       return 1
     fi
 
