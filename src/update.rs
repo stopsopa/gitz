@@ -31,7 +31,7 @@ const SUMS: &str = "SHA256SUMS.txt";
 /**
  * Name of the binary of this platform among files of a release.
  * Known at compile time: the binary which is running is the best proof of what works here.
- * The same names are used by .github/workflows/rust.yml.
+ * The same names are used by .github/workflows/build.yml.
  */
 pub fn asset() -> Option<&'static str> {
     if cfg!(all(target_os = "macos", target_arch = "aarch64")) {

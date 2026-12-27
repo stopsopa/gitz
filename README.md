@@ -702,11 +702,11 @@ The tests use two real repositories (a working one and its remote) and a private
 each; nothing of your git config, keys or agent is used. `example/auto.sh` run by hand uses
 the agent of your terminal (it loads two example keys and takes them out again).
 
-Release: add the section `## <new tag>` to [changelog.md](changelog.md), then
-`/bin/bash tag.sh [patch|minor|major]` (or `xx publish`). The pushed tag starts
-`.github/workflows/rust.yml`: tests, binaries for three platforms, the GitHub release with the
-checksum commands ready to copy (`bash/release_notes.sh`, preview:
-`xx "release notes preview" v0.1.0`).
+Release: nobody types a version, a tag or a changelog. Commits on `main` written as
+[Conventional Commits](https://www.conventionalcommits.org) (`feat:` = minor, `fix:` = patch)
+keep the pull request "chore(main): release x.y.z" up to date, and merging it is the release:
+tests, binaries for three platforms, the GitHub release with the checksum commands ready to
+copy. All of it: [RELEASE.md](RELEASE.md), the versions: [CHANGELOG.md](CHANGELOG.md).
 
 The plan this was built from: [PLAN.md](PLAN.md).
 

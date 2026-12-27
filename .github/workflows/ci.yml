@@ -1,0 +1,29 @@
+name: ci
+
+# Every push to a branch other than main: tests + binaries of the three platforms. Releases nothing.
+# main is checked by release.yml (the same jobs, build.yml).
+#
+# No "pull_request" trigger, on purpose: the release pull request "chore(main): release x.y.z" is
+# opened by GitHub Actions, and GitHub holds every run started by such a pull request until a
+# maintainer presses "Approve and run" - again after every push to main. A branch is checked when
+# it is pushed, which covers the branches of pull requests too (not: pull requests from forks).
+# See RELEASE.md, "The release pull request must not start a workflow".
+
+on:
+  push:
+    branches-ignore:
+      - main
+      - "release-please--**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# a newer push to the same branch cancels the run of the older one
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml

@@ -78,10 +78,12 @@ cat <<EEE
   xx test                  compile + unit tests + tests/NNN/test.sh
   xx example               compile + example/auto.sh: the main paths, 31 steps with checks
                            (uses the ssh-agent of this terminal, see the top of example/auto.sh)
-  xx publish               new tag (patch / minor / major) pushed: github actions build and publish the release
-                           (before it: section "## <new tag>" in changelog.md)
   xx "release notes preview" v1.0.0
-                           the body of the release page for that tag, without releasing
+                           the install part of the release page for that tag, without releasing
+
+  Release: nothing to run here. Commits on main written as Conventional Commits (feat: / fix:)
+  keep the pull request "chore(main): release x.y.z" up to date, merging it is the release.
+  See RELEASE.md
 
 EEE
 `,
@@ -137,15 +139,7 @@ cp bin/*/gitz "\${TMP}/gitz-local-build"
 
 rm -rf "\${TMP:?}"
 `,
-      description: `print the body of the github release page. Optional argument: tag, to see its section of changelog.md, e.g. xx "release notes preview" v1.0.0`,
-      confirm: false,
-    },
-    [`publish`]: {
-      command: `
-set -e
-/bin/bash tag.sh "\$@"
-`,
-      description: `create and push new tag (choose patch / minor / major, or: xx publish patch), github actions will build and publish the release`,
+      description: `print the part of the github release page added below the changelog: how to update, download and verify. Optional argument: the tag used in the urls, e.g. xx "release notes preview" v1.0.0`,
       confirm: false,
     },
     ...setup,

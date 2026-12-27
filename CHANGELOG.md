@@ -1,6 +1,6 @@
 # Release Notes
 
-Each release has its own `## vX.Y.Z` section. The release workflow copies the section matching the pushed tag to the top of the GitHub release page (`bash/release_notes.sh`), so add the section before running `tag.sh` (`xx publish`). To see the page before releasing: `xx "release notes preview" vX.Y.Z`.
+Written by [release-please](https://github.com/googleapis/release-please) from the commit messages: a new section is added on top when the release pull request is merged, the same text is the top of the GitHub release page. See [RELEASE.md](RELEASE.md). The sections up to `v0.0.4` were written by hand, and `v0.1.0` - `v0.3.2` have none: see their [release pages](https://github.com/stopsopa/gitz/releases).
 
 ## v0.0.4
 

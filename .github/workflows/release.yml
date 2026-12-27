@@ -1,0 +1,145 @@
+name: release
+
+# Release with Conventional Commits (release-please), all of it in RELEASE.md:
+#
+#   1. every push to main: release-please reads the commits since the last release and keeps the
+#      pull request "chore(main): release x.y.z" up to date - version bump (feat = minor,
+#      fix = patch, "!" = major) of Cargo.toml + Cargo.lock and a new section of CHANGELOG.md
+#   2. merging that pull request: release-please creates the tag vx.y.z and the GitHub release
+#   3. only then job "publish" runs: the binaries of the three platforms + SHA256SUMS.txt are
+#      attached to that release (what "gitz --update" downloads), and the commands to install
+#      and verify them are added below its notes
+#
+# Nothing is released until the pull request is merged - that is the moment of decision.
+# Job "build" (tests + binaries) runs after every push to main, release or not: with a release
+# its binaries report the tag, without one they are "dev" and are thrown away.
+
+on:
+  push:
+    branches:
+      - main
+
+# nothing by default, every job asks for what it needs
+permissions:
+  contents: read
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@v5
+        id: release
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+      # release-please failed: the usual reason (always on the first run in a new repository) is the setting of
+      # the repository which forbids workflows to open pull requests - the action ends with
+      # "GitHub Actions is not permitted to create or approve pull requests". The log of the action doesn't say
+      # how to fix it, so it is said here: as an error annotation and in the summary of the run.
+      - name: how to fix a failed release-please
+        if: ${{ failure() && steps.release.conclusion == 'failure' }}
+        env:
+          REPO: ${{ github.repository }}
+          SERVER: ${{ github.server_url }}
+        run: |
+          echo "::error title=release-please failed::If its log ends with 'GitHub Actions is not permitted to create or approve pull requests': open ${SERVER}/${REPO}/settings/actions -> Workflow permissions -> tick 'Allow GitHub Actions to create and approve pull requests' -> Save, then re-run this job. Details in the summary of this run."
+
+          cat <<EEE >> "${GITHUB_STEP_SUMMARY}"
+          ## release-please failed
+
+          If the log of step \`release\` ends with
+
+          > GitHub Actions is not permitted to create or approve pull requests
+
+          then the repository doesn't allow workflows to open pull requests (off by default). Switch it on, one of:
+
+          **In the browser**
+
+          1. open ${SERVER}/${REPO}/settings/actions
+          2. section **Workflow permissions**
+          3. tick **Allow GitHub Actions to create and approve pull requests**
+          4. **Save**
+
+          **Or from a terminal**
+
+          \`\`\`sh
+          gh api -X PUT repos/${REPO}/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=true
+          \`\`\`
+
+          Then: **Re-run failed jobs** of this run. The pull request "chore(main): release x.y.z" appears.
+
+          The checkbox is greyed out: the organisation forbids it (organisation Settings -> Actions -> General),
+          or use a personal access token as input \`token\` of the action.
+
+          Any other error: see the log of step \`release\`.
+          EEE
+
+  # tests + binaries. version: the new tag when a release was just created, otherwise empty ("dev")
+  build:
+    needs: release-please
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ needs.release-please.outputs.tag_name }}
+
+  publish:
+    name: Attach binaries to the release
+    needs: [release-please, build]
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.release-please.outputs.tag_name }}
+      REPO: ${{ github.repository }}
+    steps:
+      # needed for bash/release_notes.sh and Cargo.toml
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # the binaries report the tag (GITZ_VERSION), Cargo.toml was written by release-please:
+      # one number in both places, or something is wrong with the setup
+      - name: Check that the tag is the version of Cargo.toml
+        run: |
+          CARGO="v$(sed -nE 's/^version = "(.*)"$/\1/p' Cargo.toml | head -n 1)"
+          if [[ "${CARGO}" != "${TAG}" ]]; then
+            echo "::error::tag >${TAG}< is not the version of Cargo.toml >${CARGO}<"
+            exit 1
+          fi
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: release-artifacts
+
+      # bare binaries (gitz-* of every target) + SHA256SUMS.txt: the shape "gitz --update" expects from every release
+      - name: Prepare release files and checksums
+        run: |
+          mkdir -p release-dist
+          find release-artifacts -type f -exec cp {} release-dist/ \;
+          cd release-dist
+          shasum -a 256 gitz-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Attach the files to the release
+        run: gh release upload "${TAG}" release-dist/* --clobber
+
+      # The notes of release-please (the new section of CHANGELOG.md) stay on top, the commands
+      # to install and verify go below. The awk: a re-run of this job replaces what it added
+      # before (everything from the marker line of bash/release_notes.sh) instead of adding it twice.
+      - name: Add the install commands to the notes of the release
+        run: |
+          gh release view "${TAG}" --json body -q .body | awk '/^<!-- gitz:install -->/ { exit } { print }' > release_notes.md
+          echo "" >> release_notes.md
+          /bin/bash bash/release_notes.sh "${TAG}" "${REPO}" release-dist >> release_notes.md
+          cat release_notes.md
+          gh release edit "${TAG}" --notes-file release_notes.md

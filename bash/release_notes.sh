@@ -6,15 +6,17 @@
 #   /bin/bash bash/release_notes.sh v0.1.0 stopsopa/gitz release-dist > release_notes.md
 #   /bin/bash bash/release_notes.sh v0.1.0 stopsopa/gitz       # without the table of checksums
 #
-# The body consists of:
-#   1. section "## <tag>" of changelog.md (skipped when there is no such section)
+# The part of the release page below the notes of release-please (the changes of the version,
+# the same text as the new section of CHANGELOG.md, are written by release-please):
+#   1. a marker line (an html comment, not visible on the page): a re-run of the release job
+#      replaces everything from it instead of adding the same text again
 #   2. how to update, then for each binary a block of commands: download + verify checksum
 #      (hashes from <directory>/SHA256SUMS.txt, lines "<hash>  <file>"; without the directory
 #      the blocks have no checksum part). The file lands in a new temporary directory
 #      (the block starts with cd to it), README.md (1. Install -> Install) continues from there
 #   3. table of checksums, only when the directory is given
 #
-# Used by .github/workflows/rust.yml (job release). To see the result before a release:
+# Used by .github/workflows/release.yml (job publish). To see the result before a release:
 # xx "release notes preview" [tag]
 
 _SHELL="$(ps -p $$ -o comm=)"; # bash || sh || zsh
@@ -30,7 +32,6 @@ case ${_SHELL} in
     _DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd -P )"
     ;;
 esac
-_ROOT="$(cd "${_DIR}/.." && pwd)"
 
 TAG="${1}"
 REPOSITORY="${2}"
@@ -48,23 +49,8 @@ fi
 
 BASE="https://github.com/${REPOSITORY}/releases/download/${TAG}"
 
-# 1. everything between "## <tag>" and the next "## " heading
-CHANGES=""
-if [[ -f "${_ROOT}/changelog.md" ]]; then
-  CHANGES="$(awk -v tag="${TAG}" '
-    /^## / { found = ($2 == tag); next }
-    found { print }
-  ' "${_ROOT}/changelog.md")"
-fi
-
-if [[ -n "${CHANGES//[[:space:]]/}" ]]; then
-  cat <<EEE
-${CHANGES}
-
-EEE
-fi
-
 cat <<EEE
+<!-- gitz:install -->
 ### Update
 
 \`\`\`sh
