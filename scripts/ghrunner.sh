@@ -138,10 +138,14 @@ EEE
 # ${1}: directory of the runner, ${2}: idle minutes, ${3}: name of the watchdog file, ${4}: its content
 IFS= read -r -d '' LAUNCH <<'EEE'
 cd "${1}" || exit 1
-nohup ./run.sh > runner.log 2>&1 < /dev/null &
+# Not nohup: under sudo -u (another user than the one of the terminal) nohup of macOS fails
+# with "can't detach from console: Inappropriate ioctl for device". The same by hand: the
+# hangup signal ignored (it stays ignored in everything started from here) and no terminal
+# on stdin / stdout / stderr, so closing the terminal doesn't end the runner
+( trap '' HUP; exec ./run.sh > runner.log 2>&1 < /dev/null ) &
 if [[ "${2}" != "0" ]]; then
   printf '%s' "${4}" > "${3}" || exit 1
-  nohup /bin/bash "${3}" "${2}" > /dev/null 2>&1 < /dev/null &
+  ( trap '' HUP; exec /bin/bash "${3}" "${2}" > /dev/null 2>&1 < /dev/null ) &
 fi
 EEE
 
@@ -154,7 +158,8 @@ function running {
 
 # minutes after which the running watchdog stops an idle runner, nothing when there is no watchdog
 function watchdog_minutes {
-  pgrep -u "${GHRUNNER_USER}" -lf "${WATCHDOG_NAME}" 2> /dev/null | head -n 1 | awk '{print $NF}'
+  # only the watchdog itself: "<pid> /bin/bash ghrunner-idle-watchdog.sh <minutes>"
+  pgrep -u "${GHRUNNER_USER}" -lf "${WATCHDOG_NAME}" 2> /dev/null | grep -E "${WATCHDOG_NAME} [0-9]+\$" | head -n 1 | awk '{print $NF}'
 }
 
 # the home of the other user can't be read by this one: through sudo
