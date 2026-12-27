@@ -295,6 +295,8 @@ function runner_status {
   # how the user of the runner and the runner itself were set up
   echo "setup guide:"
   echo "  https://github.com/stopsopa/gitz/blob/main/runner.md"
+  echo "skill (for AI agents, prepares a repository for this runner):"
+  echo "  github-actions-self-hosted-runner"
 }
 
 # one action by its name, exit code of that action
