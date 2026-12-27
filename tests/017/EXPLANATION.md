@@ -7,13 +7,13 @@ Repository `a` also has one file on `GITZ_LIST`, to see both mechanisms side by 
 - on the remote: `.env.enc` readable but for its values, no `.env`; the file of `GITZ_LIST`
   encrypted as a whole
 - `gitz status` lists the pair and says `in sync`
-- a clone `b`: only `.env.enc` arrives, status says `.env is missing -> gitz decrypt`;
-  `gitz decrypt` gives exactly the `.env` of `a` (the same key gives the same password, nothing
-  about it is stored anywhere)
+- a clone `b`: `gitz init` gives exactly the `.env` of `a` (the same key gives the same
+  password, nothing about it is stored anywhere). With `.env` removed status says
+  `.env is missing -> gitz decrypt`, and `gitz decrypt` brings it back
 - `b` edits `.env`: status says `DIFFERENT` and still exits with 0; `gitz encrypt`, an ordinary
   `git commit` + `git push` of `.env.enc`
-- `a` pulls: nothing is decrypted by itself, status says `DIFFERENT`, `gitz decrypt` brings the
-  new value
+- `a` pulls: the pull itself decrypts the new `.env.enc` into `.env` (the automatic part is the
+  subject of `tests/018`)
 - status without `GITZ_SSH_KEY`: the pair is listed, `not compared`
 - `gitz rekey <key2>`: the file of `GITZ_LIST` and `.env.enc` are both rewritten for the new
   key and staged; the plain `.env` is not touched. Then the old key can't decrypt (and the

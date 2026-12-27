@@ -175,6 +175,15 @@ pub fn init(args: &[String]) -> Result<i32, String> {
         }
     }
 
+    // GITZ_ENV: in a new clone the plain files of the pairs are not there yet
+    for (fine, line) in crate::envcmd::hook_decrypt(&repo, None) {
+        if fine {
+            println!("{}", green_out(&line));
+        } else {
+            println!("{}", yellow_out(&format!("warning: {line}")));
+        }
+    }
+
     println!("{}", green_out("gitz is ready in this repository."));
     if list.is_empty() {
         println!("next: gitz add <file or directory>...");

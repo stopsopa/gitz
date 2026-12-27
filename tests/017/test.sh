@@ -86,8 +86,8 @@ test "gitz status: the pair, and that both files say the same"
 git clone -q "${WORK}/remote.git" "${WORK}/b" 2> /dev/null || fail "git clone failed"
 ( cd "${WORK}/b" && gitz init > /dev/null ) || fail "gitz init failed in b"
 
-COMMAND='cd "${WORK}/b" && ls -a | has ".env.enc" && [[ ! -e .env ]] && gitz status | grep -A 1 "^GITZ_ENV" | tail -n 1 && gitz decrypt && cmp -s .env "${WORK}/a/.env" && echo "the same .env as in a" && gitz status | grep -A 1 "^GITZ_ENV" | tail -n 1 && git status --short && echo "git: clean"'
-EXPECTED_STDOUT=".env.enc
+COMMAND='cd "${WORK}/b" && cmp -s .env "${WORK}/a/.env" && echo "the same .env as in a" && rm .env && gitz status | grep -A 1 "^GITZ_ENV" | tail -n 1 && gitz decrypt && cmp -s .env "${WORK}/a/.env" && echo "the same .env as in a" && gitz status | grep -A 1 "^GITZ_ENV" | tail -n 1 && git status --short && echo "git: clean"'
+EXPECTED_STDOUT="the same .env as in a
     .env -> .env.enc   .env is missing  ->  gitz decrypt
 decrypted: .env.enc -> .env
 the same .env as in a
@@ -95,14 +95,14 @@ the same .env as in a
 git: clean"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "a clone: only .env.enc came, status says what to run, gitz decrypt gives the .env of the first clone (the same key: the same password)"
+test "a clone: gitz init gave the .env of the first clone (the same key: the same password); removed, status says what to run, gitz decrypt brings it back"
 
 # ---------- an edit travels through git ----------
 
 sed -i.bak 's/first token/second token/' "${WORK}/b/.env" && rm "${WORK}/b/.env.bak"
 
 COMMAND='cd "${WORK}/b" && gitz status | grep -A 1 "^GITZ_ENV" | tail -n 1; gitz status > /dev/null; echo "exit code of gitz status: ${?}"; gitz encrypt && git status --short && git commit -q -a -m "second token" 2> /dev/null && git push -q 2> /dev/null && echo "pushed"'
-EXPECTED_STDOUT="    .env -> .env.enc   DIFFERENT  ->  gitz encrypt (your plain file is newer) or gitz decrypt (the encrypted one is)
+EXPECTED_STDOUT="    .env -> .env.enc   DIFFERENT  ->  the next git commit encrypts it; by hand: gitz encrypt (your plain file is newer) or gitz decrypt (the encrypted one is)
 exit code of gitz status: 0
 encrypted: .env -> .env.enc
  M .env.enc
@@ -111,14 +111,13 @@ EXPECTED_STDERR=""
 EXPECTED_CODE="0"
 test "b edits .env: status says DIFFERENT (not an error), gitz encrypt, an ordinary commit and push of .env.enc"
 
-COMMAND='cd "${WORK}/a" && git pull -q 2> /dev/null && grep -c "first token" .env && gitz status | grep -A 1 "^GITZ_ENV" | tail -n 1 && gitz decrypt && grep SECRET_TOKEN .env'
-EXPECTED_STDOUT="1
-    .env -> .env.enc   DIFFERENT  ->  gitz encrypt (your plain file is newer) or gitz decrypt (the encrypted one is)
-decrypted: .env.enc -> .env
+COMMAND='cd "${WORK}/a" && git pull -q 2>&1 && gitz status | grep -A 1 "^GITZ_ENV" | tail -n 1 && grep SECRET_TOKEN .env'
+EXPECTED_STDOUT="gitz: decrypted: .env.enc -> .env (GITZ_ENV)
+    .env -> .env.enc   in sync
 SECRET_TOKEN=\"second token\""
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "a pulls: nothing is decrypted by itself, status says DIFFERENT, gitz decrypt brings the new value"
+test "a pulls: the pull itself decrypts the new .env.enc into .env (more about it: tests/018)"
 
 COMMAND='cd "${WORK}/a" && GITZ_SSH_KEY= gitz status | grep -A 1 "^GITZ_ENV" | tail -n 1'
 EXPECTED_STDOUT="    .env -> .env.enc   not compared (the key is needed)"
@@ -174,7 +173,7 @@ test "gitz rekey a second time: both are skipped as already done"
 git clone -q "${WORK}/remote.git" "${WORK}/d" 2> /dev/null || fail "git clone of d failed"
 
 COMMAND='cd "${WORK}/d" && export GITZ_SSH_KEY="${KEY2}" && gitz init > /dev/null && gitz decrypt && cmp -s .env "${WORK}/a/.env" && echo "the same .env as in a" && cat secret.txt'
-EXPECTED_STDOUT="decrypted: .env.enc -> .env
+EXPECTED_STDOUT="not changed: .env.enc -> .env
 the same .env as in a
 whole file secret"
 EXPECTED_STDERR=""

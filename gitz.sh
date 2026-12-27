@@ -30,7 +30,9 @@ GITZ_LIST=(
 #   - which variables are encrypted: those whose name matches the mask, a regular expression
 #     which is the value of a variable of that env file, e.g. a line ENCODEMASK="/^SECRET_/"
 #   - GITZ_MASK="ENCODEMASK": the name of that variable (optional, ENCODEMASK is the default)
-#   - nothing of it is automatic: these two commands are yours to run
+#   - automatic: git commit encrypts a plain file which changed (the encrypted file goes into
+#     that commit), git pull / checkout decrypt an encrypted file which changed. The two commands
+#     above do the same by hand
 
 GITZ_ENV=(
 )

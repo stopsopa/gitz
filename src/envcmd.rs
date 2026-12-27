@@ -13,11 +13,27 @@
  *   gitz decrypt conf/prod.env.enc
  *
  * It is another thing than GITZ_LIST. A file of GITZ_LIST is encrypted as a whole by git itself
- * (the filter), nobody runs anything. A pair of GITZ_ENV is two files: the plain one stays on
- * this machine (keep it out of git: .gitignore), the encrypted one is an ordinary file which is
- * committed, readable for everybody but for the values. Going from one to the other is these
- * two commands, run by a person. How a value is encrypted: envcrypt.rs. The password:
+ * (the filter). A pair of GITZ_ENV is two files: the plain one stays on this machine (keep it
+ * out of git: .gitignore), the encrypted one is an ordinary file which is committed, readable
+ * for everybody but for the values. How a value is encrypted: envcrypt.rs. The password:
  * crypto::env_password, made from the key of GITZ_SSH_KEY in the ssh-agent.
+ *
+ * Going from one file to the other is automatic, like for GITZ_LIST, but git has no filter
+ * which could do it (they are two files), so the hooks of gitz do it:
+ *
+ *   git commit            pre-commit: the plain file changed -> the encrypted one is written
+ *                         again and staged, it goes into that very commit (hook_encrypt)
+ *   git pull / checkout   post-merge, post-checkout: the encrypted file changed -> the plain one
+ *                         is written again. Never over changes of yours: when the plain file
+ *                         has changes which were not committed yet, nothing is overwritten and
+ *                         that is said (hook_decrypt)
+ *   gitz init             in a new clone: the plain files which are missing are created
+ *
+ * The two commands are still there, to do it by hand at any time.
+ *
+ * .git/gitz/env-sync remembers, for every pair, the two files (their sha256) which were last
+ * seen saying the same. A commit of something else then needs no key and no work: files which
+ * are both as remembered are in sync.
  */
 use std::fs;
 use std::path::Path;
@@ -27,6 +43,44 @@ use crate::crypto::{self, KeyRef};
 use crate::envcrypt::{self, Mode};
 use crate::repo::Repo;
 use crate::util::{green_out, red_out, yellow_out};
+
+// ------------------------------------------------------------------------- .git/gitz/env-sync
+
+fn digest(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(text.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+// the line of one pair: "<sha256 of the plain file> <sha256 of the encrypted file>\t<plain path>"
+fn sync_line(pair: &EnvPair, plain: &str, encrypted: &str) -> String {
+    format!("{} {}\t{}", digest(plain), digest(encrypted), pair.plain)
+}
+
+// were exactly these two files already seen in sync
+fn known_in_sync(repo: &Repo, pair: &EnvPair, plain: &str, encrypted: &str) -> bool {
+    let line = sync_line(pair, plain, encrypted);
+    repo.git_path("gitz/env-sync")
+        .ok()
+        .and_then(|file| fs::read_to_string(file).ok())
+        .is_some_and(|text| text.lines().any(|l| l == line))
+}
+
+// these two files say the same: remembered (only to save work later, a failure here is no error)
+fn remember(repo: &Repo, pair: &EnvPair, plain: &str, encrypted: &str) {
+    let Ok(file) = repo.git_path("gitz/env-sync") else { return };
+    let ending = format!("\t{}", pair.plain);
+    let mut lines: Vec<String> = fs::read_to_string(&file)
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.ends_with(&ending))
+        .map(str::to_string)
+        .collect();
+    lines.push(sync_line(pair, plain, encrypted));
+    if let Some(dir) = file.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    let _ = fs::write(&file, lines.join("\n") + "\n");
+}
 
 // A new file moved into its place. private: only the owner can read it (decrypted secrets)
 fn write(path: &Path, content: &str, private: bool) -> Result<(), String> {
@@ -156,6 +210,12 @@ fn run(mode: Mode, args: &[String]) -> Result<i32, String> {
         write(&repo.root.join(to), out, mode == Mode::Decrypt)?;
         println!("{}", green_out(&format!("{done}: {from} -> {to}")));
     }
+    // both files of every pair say the same now
+    for pair in &pairs {
+        if let (Ok(Some(plain)), Ok(Some(encrypted))) = (read(&repo.root, &pair.plain), read(&repo.root, &pair.encrypted)) {
+            remember(&repo, pair, &plain, &encrypted);
+        }
+    }
     for line in plain_in_git(&repo, &pairs) {
         println!("{}", yellow_out(&line));
     }
@@ -168,6 +228,152 @@ pub fn encrypt(args: &[String]) -> Result<i32, String> {
 
 pub fn decrypt(args: &[String]) -> Result<i32, String> {
     run(Mode::Decrypt, args)
+}
+
+// ------------------------------------------------------------------------- automatic (hooks)
+
+// the password of GITZ_ENV, asked from the ssh-agent only when a pair really needs it, once
+struct Password(Option<String>);
+
+impl Password {
+    fn get(&mut self) -> Result<&str, String> {
+        if self.0.is_none() {
+            self.0 = Some(crypto::env_password(&crypto::env_key()?)?);
+        }
+        Ok(self.0.as_deref().unwrap_or_default())
+    }
+}
+
+// id of the staged version of a file, None: git doesn't have it staged
+fn staged_id(repo: &Repo, path: &str) -> Option<String> {
+    let line = repo.git(&["--literal-pathspecs", "ls-files", "-s", "--", path]).ok()?;
+    line.split(' ').nth(1).map(str::to_string)
+}
+
+/**
+ * pre-commit: every pair whose plain file exists gets its encrypted file brought up to date and
+ * staged, so it is part of the commit which is being made. Returns the lines to print.
+ *
+ *   - files as remembered in .git/gitz/env-sync: nothing to compute, no key needed. Only made
+ *     sure that the encrypted file is staged as it is (somebody ran "gitz encrypt" and no git add)
+ *   - else the plain file is encrypted: differs from the encrypted file -> written and staged
+ *   - no plain file (a clone where it was not decrypted, CI): the pair is left alone
+ *
+ * Err: the commit has to be stopped (no key, a broken env file): a commit must not silently
+ * go out with an encrypted file which is older than the plain one.
+ */
+pub fn hook_encrypt(repo: &Repo) -> Result<Vec<String>, String> {
+    let env = config::load_env(&repo.root)?;
+    let mut password = Password(None);
+    let mut lines = Vec::new();
+    for pair in &env.pairs {
+        let Some(plain) = read(&repo.root, &pair.plain)? else { continue };
+        let current = read(&repo.root, &pair.encrypted)?;
+        let known = current.as_deref().is_some_and(|encrypted| known_in_sync(repo, pair, &plain, encrypted));
+        let mut written = false;
+        if !known {
+            let out = envcrypt::process(Mode::Encrypt, &plain, &env.mask, password.get()?)
+                .map_err(|e| format!(">{}<: {e}", pair.plain))?;
+            if current.as_deref() != Some(out.as_str()) {
+                write(&repo.root.join(&pair.encrypted), &out, false)?;
+                written = true;
+            }
+            remember(repo, pair, &plain, &out);
+        }
+        let before = staged_id(repo, &pair.encrypted);
+        repo.git(&["--literal-pathspecs", "add", "--", &pair.encrypted])?;
+        let staged = staged_id(repo, &pair.encrypted) != before;
+        if written {
+            lines.push(format!("encrypted and added to this commit: {} -> {}", pair.plain, pair.encrypted));
+        } else if staged {
+            lines.push(format!("added to this commit: {} (it was not staged)", pair.encrypted));
+        }
+    }
+    Ok(lines)
+}
+
+/**
+ * After a checkout or a pull (and in gitz init): the plain file of every pair follows its
+ * encrypted file. Returns (fine, line to print): nothing can be stopped here, only said.
+ *
+ * from: the commit which was checked out before (post-checkout: its first argument, post-merge:
+ * ORIG_HEAD), None: not known (gitz init).
+ *
+ *   - no plain file: it is created from the encrypted one
+ *   - the encrypted file did not change in this checkout / pull: nothing, changes of the plain
+ *     file wait for the next commit
+ *   - it changed, and the plain file is what the old encrypted file said (no changes of yours):
+ *     the plain file is written again
+ *   - it changed, and the plain file has changes of yours: NOTHING is overwritten, a warning
+ *     says the two ways out
+ */
+pub fn hook_decrypt(repo: &Repo, from: Option<&str>) -> Vec<(bool, String)> {
+    let Ok(env) = config::load_env(&repo.root) else { return Vec::new() };
+    let mut password = Password(None);
+    let mut lines = Vec::new();
+    for pair in &env.pairs {
+        let Ok(Some(encrypted)) = read(&repo.root, &pair.encrypted) else { continue };
+        match follow(repo, &env, pair, &encrypted, from, &mut password) {
+            Ok(Some(line)) => lines.push(line),
+            Ok(None) => {}
+            Err(e) => lines.push((
+                false,
+                format!("GITZ_ENV: {} was not decrypted to {}: {e}\n  when it is solved: gitz decrypt", pair.encrypted, pair.plain),
+            )),
+        }
+    }
+    lines
+}
+
+// the encrypted file decrypted into the plain one, and the line which says so
+fn decrypt_pair(repo: &Repo, env: &EnvConfig, pair: &EnvPair, encrypted: &str, password: &mut Password) -> Result<Option<(bool, String)>, String> {
+    let plain = envcrypt::process(Mode::Decrypt, encrypted, &env.mask, password.get()?)?;
+    write(&repo.root.join(&pair.plain), &plain, true)?;
+    remember(repo, pair, &plain, encrypted);
+    Ok(Some((true, format!("decrypted: {} -> {} (GITZ_ENV)", pair.encrypted, pair.plain))))
+}
+
+// one pair of hook_decrypt
+fn follow(
+    repo: &Repo,
+    env: &EnvConfig,
+    pair: &EnvPair,
+    encrypted: &str,
+    from: Option<&str>,
+    password: &mut Password,
+) -> Result<Option<(bool, String)>, String> {
+    let Some(plain) = read(&repo.root, &pair.plain)? else {
+        return decrypt_pair(repo, env, pair, encrypted, password);
+    };
+    if known_in_sync(repo, pair, &plain, encrypted) {
+        return Ok(None);
+    }
+    // the encrypted file as it was before this checkout / pull
+    let Some(from) = from else { return Ok(None) };
+    let previous = repo
+        .raw(&["cat-file", "blob", &format!("{from}:{}", pair.encrypted)], None)
+        .ok()
+        .filter(|out| out.success())
+        .and_then(|out| String::from_utf8(out.stdout).ok());
+    if previous.as_deref() == Some(encrypted) {
+        return Ok(None);
+    }
+    let now = envcrypt::process(Mode::Encrypt, &plain, &env.mask, password.get()?)?;
+    if now == encrypted {
+        remember(repo, pair, &plain, encrypted);
+        return Ok(None);
+    }
+    if previous.as_deref() == Some(now.as_str()) {
+        return decrypt_pair(repo, env, pair, encrypted, password);
+    }
+    Ok(Some((
+        false,
+        format!(
+            "GITZ_ENV: {enc} changed, and {plain} has changes of yours which are in no commit: {plain} was NOT overwritten\n  to keep yours (the next commit stores them):   gitz encrypt {plain}\n  to take the version which came from git:       gitz decrypt {plain}",
+            enc = pair.encrypted,
+            plain = pair.plain
+        ),
+    )))
 }
 
 // ------------------------------------------------------------------------- status
@@ -185,7 +391,7 @@ fn state(repo: &Repo, pair: &EnvPair, mask: &str, password: &Result<String, Stri
             Err(_) => "not compared (the key is needed)".to_string(),
             Ok(password) => match envcrypt::process(Mode::Encrypt, &plain, mask, password) {
                 Ok(now) if now == encrypted => "in sync".to_string(),
-                Ok(_) => yellow_out("DIFFERENT  ->  gitz encrypt (your plain file is newer) or gitz decrypt (the encrypted one is)"),
+                Ok(_) => yellow_out("DIFFERENT  ->  the next git commit encrypts it; by hand: gitz encrypt (your plain file is newer) or gitz decrypt (the encrypted one is)"),
                 Err(e) => red_out(&e),
             },
         },

@@ -42,6 +42,8 @@
 # 016   GITZ_ENV: gitz encrypt / gitz decrypt, env files with encrypted values; the mask,
 #       GITZ_MASK, files as arguments, the key, a broken GITZ_ENV
 # 017   GITZ_ENV in a team: a second clone, an edit through git, gitz status, gitz rekey
+# 018   GITZ_ENV is automatic: git commit encrypts, git pull / checkout decrypt, changes of
+#       the plain file which are in no commit are never overwritten
 #
 
 REVERSE="$(printf '\033[7m')"
@@ -126,6 +128,9 @@ echo "${REVERSE}tests/016/test.sh${RESET}"
 
 echo "${REVERSE}tests/017/test.sh${RESET}"
 /bin/bash "${_DIR}/017/test.sh"
+
+echo "${REVERSE}tests/018/test.sh${RESET}"
+/bin/bash "${_DIR}/018/test.sh"
 
 cat <<EEE
 

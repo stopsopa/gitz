@@ -175,6 +175,24 @@ fn key_problem() -> Option<String> {
 }
 
 fn pre_commit(repo: &Repo) -> Result<i32, String> {
+    // GITZ_ENV first: the encrypted files of the pairs are brought up to date and staged, so
+    // everything below already looks at the commit as it will be
+    match crate::envcmd::hook_encrypt(repo) {
+        Ok(lines) => {
+            for line in lines {
+                eprintln!("{}", green(&format!("gitz: {line}")));
+            }
+        }
+        Err(e) => {
+            eprintln!("{}", red(&format!("gitz pre-commit: GITZ_ENV: {e}")));
+            eprintln!(
+                "{}",
+                red("gitz pre-commit: the commit is stopped: the encrypted file of a pair of GITZ_ENV could not be brought up to date\n  (to commit without it, the encrypted file stays as it is: git commit --no-verify)")
+            );
+            return Ok(1);
+        }
+    }
+
     let mut checker = Checker::new(repo)?;
     let report = checker.index()?;
     if report.broken.is_none() && report.listed.is_empty() {
@@ -345,6 +363,14 @@ fn after(repo: &Repo, from: Option<String>) -> Result<i32, String> {
     // readable diffs and merges for the list as it is now
     if let Err(e) = repo.write_attributes(&list) {
         eprintln!("{}", yellow(&format!("gitz warning: {e}")));
+    }
+    // GITZ_ENV: the plain files of the pairs follow the encrypted ones which came
+    for (fine, line) in crate::envcmd::hook_decrypt(repo, from.as_deref().filter(|from| *from != ZERO)) {
+        if fine {
+            eprintln!("{}", green(&format!("gitz: {line}")));
+        } else {
+            eprintln!("{}", yellow(&format!("gitz warning: {line}")));
+        }
     }
     if list.is_empty() {
         return Ok(0);

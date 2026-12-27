@@ -238,14 +238,25 @@ variables, comments and layout stay readable). Pairs in gitz.sh, next to GITZ_LI
     (default: ENCODEMASK, e.g. a line ENCODEMASK="/^SECRET_/" in .env). Lines which start
     with ## are encrypted too.
 
+    It is automatic, by the hooks of gitz:
+
+  git commit            a plain file which changed is encrypted, and its encrypted file goes
+                        into that commit. Without the key the commit is stopped
+  git pull / checkout   an encrypted file which changed is decrypted into its plain file.
+                        A plain file with changes of yours which are in no commit is never
+                        overwritten: a warning says how to keep yours or take the new one
+  gitz init             in a new clone: creates the plain files
+
+    and by hand at any time:
+
   gitz encrypt          every pair: plain file -> encrypted file (.env -> .env.enc)
   gitz decrypt          every pair: encrypted file -> plain file, which is overwritten
-                        (.env.enc -> .env). After a clone or a pull
+                        (.env.enc -> .env)
   gitz encrypt <file>...
   gitz decrypt <file>...
                         only the pairs of these files (either file of a pair names it)
 
-    Nothing of it is automatic and nothing is staged. The password comes from the key of
+    The password comes from the key of
     {key} in the ssh-agent (the same key in another clone: the same password), and
     the same file always gives the same encrypted file. gitz rekey writes the encrypted
     files again for the new key. The format is the one of https://github.com/stopsopa/securenv
