@@ -13,6 +13,12 @@
 #
 # A job waits in the queue of GitHub until the runner is started (GitHub cancels it after 24 h).
 #
+# The runner stops itself when it had no job for GHRUNNER_IDLE_MINUTES (default 30): a runner
+# which is forgotten and listens for days is the thing to avoid on a machine of your own,
+# most of all for a public repository. "start" starts a small watchdog next to the runner (as
+# the same user, so it needs no password to stop it): once a minute it looks whether a job is
+# running, and after that many minutes without one it stops the runner and itself.
+#
 # How to create that user and to set up the runner (once for a repository):
 # https://github.com/stopsopa/gitz/blob/main/runner.md
 #
@@ -25,14 +31,22 @@
 #       Nobody to ask (stdin is not a terminal): status once, no menu
 #
 #   /bin/bash scripts/ghrunner.sh start
-#       run.sh of the runner in the background, its output goes to <runner directory>/runner.log.
+#       run.sh of the runner in the background, its output goes to <runner directory>/runner.log,
+#       and the watchdog which stops it after GHRUNNER_IDLE_MINUTES without a job.
 #       Prints the end of that log and "runner started". Already running: says so, exit code 0
+#
+#   GHRUNNER_IDLE_MINUTES=120 /bin/bash scripts/ghrunner.sh start
+#       the same, stops itself after 2 hours without a job
+#
+#   GHRUNNER_IDLE_MINUTES=0 /bin/bash scripts/ghrunner.sh start
+#       no watchdog: it runs until "stop" or a restart of the mac
 #
 #   /bin/bash scripts/ghrunner.sh stop
 #       stops it (a job which is running on it right now is lost). Not running: says so, exit code 0
 #
 #   /bin/bash scripts/ghrunner.sh status
-#       is it running on this mac, what GitHub says about the runners of this repository, and
+#       is it running on this mac (and after how many idle minutes it stops itself), what
+#       GitHub says about the runners of this repository, and
 #       the link to the page of GitHub which lists them (.../settings/actions/runners)
 #       (needs gh, logged in)
 #
@@ -40,6 +54,9 @@
 #   GHRUNNER_USER     the macOS user the runner belongs to. Default: ghrunner
 #   GHRUNNER_DIR      the directory of the runner (where config.sh and run.sh are).
 #                     Default: /Users/<GHRUNNER_USER>/actions-runner
+#   GHRUNNER_IDLE_MINUTES   "start": the runner stops itself after that many minutes without
+#                     a job. Default: 30. 0: never. Minutes with a job running don't count,
+#                     and a job is never interrupted
 #
 
 _SHELL="$(ps -p $$ -o comm=)"; # bash || sh || zsh
@@ -64,13 +81,80 @@ RESET=$'\033[0m'
 
 GHRUNNER_USER="${GHRUNNER_USER:-ghrunner}"
 GHRUNNER_DIR="${GHRUNNER_DIR:-/Users/${GHRUNNER_USER}/actions-runner}"
+GHRUNNER_IDLE_MINUTES="${GHRUNNER_IDLE_MINUTES:-30}"
 ACTION="${1}"
+
+if ! [[ "${GHRUNNER_IDLE_MINUTES}" =~ ^[0-9]+$ ]]; then
+  echo "${0} error: GHRUNNER_IDLE_MINUTES=>${GHRUNNER_IDLE_MINUTES}< is not a number of minutes (0: never stop)"
+  exit 1
+fi
+
+# the name of the file of the watchdog in the directory of the runner, also how its process is found
+WATCHDOG_NAME="ghrunner-idle-watchdog.sh"
+
+# The watchdog: written to the directory of the runner and run there as the user of the runner
+# by "start". ${1}: minutes without a job after which the runner is stopped.
+# It is a file and not a "bash -c <text>": the names of the processes it looks for would be in
+# its own command line, and it would find itself.
+# (read -d "" and not WATCHDOG="$(cat <<EEE ...)": /bin/bash 3.2 of macOS can't parse quotes and
+# parentheses of a heredoc inside of $(...). read ends with exit code 1 at the end of the text)
+IFS= read -r -d '' WATCHDOG <<'EEE'
+#
+# Written and started by scripts/ghrunner.sh (start), not to be edited: it is overwritten on every start.
+# Stops the GitHub Actions runner of this directory after ${1} minutes without a job, then ends.
+# Also ends when the runner is gone (scripts/ghrunner.sh stop).
+#
+MINUTES="${1}"
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+ME="$(id -u)"
+IDLE="0"
+
+while true; do
+  sleep 60
+
+  if pgrep -u "${ME}" -f "Runner.Listener" > /dev/null 2>&1; then
+    # Runner.Worker exists only while a job is running
+    if pgrep -u "${ME}" -f "Runner.Worker" > /dev/null 2>&1; then
+      IDLE="0"
+    else
+      IDLE="$((IDLE + 1))"
+    fi
+  else
+    exit 0
+  fi
+
+  if [[ "${IDLE}" -ge "${MINUTES}" ]]; then
+    echo "$(date -u '+%Y-%m-%d %H:%M:%SZ'): no job for ${MINUTES} minutes: stopped by the watchdog of scripts/ghrunner.sh" >> "${DIR}/runner.log"
+    # run.sh and run-helper.sh first: they would start the runner program again
+    pkill -u "${ME}" -f "run.sh"
+    pkill -u "${ME}" -f "run-helper.sh"
+    pkill -INT -u "${ME}" -f "Runner.Listener"
+    exit 0
+  fi
+done
+EEE
+
+# What "start" runs as the user of the runner, in one sudo (one password question).
+# ${1}: directory of the runner, ${2}: idle minutes, ${3}: name of the watchdog file, ${4}: its content
+IFS= read -r -d '' LAUNCH <<'EEE'
+cd "${1}" || exit 1
+nohup ./run.sh > runner.log 2>&1 < /dev/null &
+if [[ "${2}" != "0" ]]; then
+  printf '%s' "${4}" > "${3}" || exit 1
+  nohup /bin/bash "${3}" "${2}" > /dev/null 2>&1 < /dev/null &
+fi
+EEE
 
 RADIO="${_ROOT}/bash/prompt/radio.sh"
 
 # exit code 0: the runner program of that user is running
 function running {
   pgrep -u "${GHRUNNER_USER}" -f "Runner.Listener" > /dev/null 2>&1
+}
+
+# minutes after which the running watchdog stops an idle runner, nothing when there is no watchdog
+function watchdog_minutes {
+  pgrep -u "${GHRUNNER_USER}" -lf "${WATCHDOG_NAME}" 2> /dev/null | head -n 1 | awk '{print $NF}'
 }
 
 # the home of the other user can't be read by this one: through sudo
@@ -87,7 +171,7 @@ function runner_start {
     return 0
   fi
 
-  sudo -u "${GHRUNNER_USER}" -H /bin/bash -c "cd '${GHRUNNER_DIR}' && nohup ./run.sh > runner.log 2>&1 < /dev/null &"
+  sudo -u "${GHRUNNER_USER}" -H /bin/bash -c "${LAUNCH}" ghrunner-launch "${GHRUNNER_DIR}" "${GHRUNNER_IDLE_MINUTES}" "${WATCHDOG_NAME}" "${WATCHDOG}"
   STATUS="${?}"
 
   if [[ "${STATUS}" != "0" ]]; then
@@ -107,6 +191,11 @@ function runner_start {
 
   if running; then
     echo "${GREEN}runner started${RESET} (log: ${GHRUNNER_DIR}/runner.log)"
+    if [[ "${GHRUNNER_IDLE_MINUTES}" == "0" ]]; then
+      echo "${YELLOW}it will not stop itself${RESET} (GHRUNNER_IDLE_MINUTES=0): stop it when you don't need it"
+    else
+      echo "it stops itself after ${GHRUNNER_IDLE_MINUTES} minutes without a job"
+    fi
   else
     echo "${0} error: the runner is not running after the start, see the lines of >${GHRUNNER_DIR}/runner.log< above"
     return 1
@@ -117,7 +206,8 @@ function runner_stop {
   local I
 
   if running; then
-    # run.sh and run-helper.sh first: they would start the runner program again
+    # the watchdog, then run.sh and run-helper.sh: they would start the runner program again
+    sudo -u "${GHRUNNER_USER}" pkill -u "${GHRUNNER_USER}" -f "${WATCHDOG_NAME}"
     sudo -u "${GHRUNNER_USER}" pkill -u "${GHRUNNER_USER}" -f "run.sh"
     sudo -u "${GHRUNNER_USER}" pkill -u "${GHRUNNER_USER}" -f "run-helper.sh"
     sudo -u "${GHRUNNER_USER}" pkill -INT -u "${GHRUNNER_USER}" -f "Runner.Listener"
@@ -142,8 +232,16 @@ function runner_stop {
 }
 
 function runner_status {
+  local MINUTES
+
   if running; then
     echo "${GREEN}running${RESET} on this mac as user >${GHRUNNER_USER}<"
+    MINUTES="$(watchdog_minutes)"
+    if [[ -n "${MINUTES}" ]]; then
+      echo "  stops itself after ${MINUTES} minutes without a job"
+    else
+      echo "  ${YELLOW}will not stop itself${RESET} (started without the watchdog): stop it when you don't need it"
+    fi
   else
     echo "${YELLOW}not running${RESET} on this mac (start it: /bin/bash scripts/ghrunner.sh start)"
   fi
@@ -196,7 +294,7 @@ while true; do
   # esc: radio.sh prints its own "cancelled with esc" to stderr, here it is just the way out
   ACTION="$(/bin/bash "${RADIO}" --list <(cat <<EEE
 status: is the runner running on this mac, and what GitHub says
-start: start it in the background (sudo asks for your password)
+start: start it in the background, it stops itself after ${GHRUNNER_IDLE_MINUTES} idle minutes (sudo asks for your password)
 stop: stop it, a job which is running on it right now is lost (sudo asks for your password)
 EEE
 ) --preselected <(echo "status") 2> /dev/null)"
