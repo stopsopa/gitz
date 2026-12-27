@@ -34,5 +34,5 @@ Repository `a` with one pair `.env::.env.enc`, `.env` ignored by git.
 **git checkout (post-checkout):**
 
 - an older commit and back: `.env` follows `.env.enc` both times
-- a checkout of one file (`git checkout v2 -- .env.enc`): not followed, git gives the hook no
-  commit to compare with; `gitz status` shows `DIFFERENT` then
+- a checkout of only that file from an older commit (`git checkout v2 -- .env.enc`): followed
+  too, `.env` gets the values of that version

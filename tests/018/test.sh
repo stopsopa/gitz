@@ -199,7 +199,8 @@ EXPECTED_STDOUT="gitz: decrypted: .env.enc -> .env (GITZ_ENV)
 SECRET_TOKEN=\"token 1\"
 gitz: decrypted: .env.enc -> .env (GITZ_ENV)
 SECRET_TOKEN=\"token 6\"
-SECRET_TOKEN=\"token 6\""
+gitz: decrypted: .env.enc -> .env (GITZ_ENV)
+SECRET_TOKEN=\"token 2\""
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "git checkout of an older commit and back: .env follows .env.enc both times; a checkout of one file is not followed (git gives no commit to compare with)"
+test "git checkout of an older commit and back, and a checkout of only the file .env.enc from an older commit: .env follows .env.enc every time"
