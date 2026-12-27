@@ -140,13 +140,19 @@ IFS= read -r -d '' LAUNCH <<'EEE'
 cd "${1}" || exit 1
 # Not nohup: under sudo -u (another user than the one of the terminal) nohup of macOS fails
 # with "can't detach from console: Inappropriate ioctl for device". The same by hand: the
-# hangup signal ignored (it stays ignored in everything started from here) and no terminal
-# on stdin / stdout / stderr, so closing the terminal doesn't end the runner
-( trap '' HUP; exec ./run.sh > runner.log 2>&1 < /dev/null ) &
+# hangup signal is ignored from here on (it stays ignored in everything started below, and it
+# is set before anything is started: sudo may hang up its children the moment this script ends)
+# and no terminal on stdin / stdout / stderr, so closing the terminal doesn't end the runner
+trap '' HUP
+# a new log for every start: what is read after a failed start is about this start
+echo "$(date -u '+%Y-%m-%d %H:%M:%SZ'): started by scripts/ghrunner.sh" > runner.log || exit 1
+./run.sh >> runner.log 2>&1 < /dev/null &
 if [[ "${2}" != "0" ]]; then
   printf '%s' "${4}" > "${3}" || exit 1
-  ( trap '' HUP; exec /bin/bash "${3}" "${2}" > /dev/null 2>&1 < /dev/null ) &
+  /bin/bash "${3}" "${2}" > /dev/null 2>&1 < /dev/null &
 fi
+# both are really running before sudo gets its command back
+sleep 1
 EEE
 
 RADIO="${_ROOT}/bash/prompt/radio.sh"
@@ -167,6 +173,22 @@ function log_tail {
   sudo -u "${GHRUNNER_USER}" tail -n 5 "${GHRUNNER_DIR}/runner.log" 2> /dev/null
 }
 
+# When "start" could not do it: the same by hand, ready to copy
+function by_hand {
+  cat <<EEE
+${YELLOW}
+The runner could not be started from here. Start it by hand: these three lines in a new tab of
+the terminal. The first one asks for the password of user ${GHRUNNER_USER} (not yours):
+${RESET}
+su - ${GHRUNNER_USER}
+cd "${GHRUNNER_DIR}"
+./run.sh
+
+${YELLOW}It is running when it prints "Listening for Jobs". Leave that tab open: ctrl+c in it (or closing
+it) stops the runner. Started this way it does NOT stop itself when idle.${RESET}
+EEE
+}
+
 function runner_start {
   local STATUS
   local I
@@ -181,6 +203,7 @@ function runner_start {
 
   if [[ "${STATUS}" != "0" ]]; then
     echo "${0} error: can't start run.sh as user GHRUNNER_USER=>${GHRUNNER_USER}< in GHRUNNER_DIR=>${GHRUNNER_DIR}<, exit code >${STATUS}<"
+    by_hand
     return 1
   fi
 
@@ -203,6 +226,7 @@ function runner_start {
     fi
   else
     echo "${0} error: the runner is not running after the start, see the lines of >${GHRUNNER_DIR}/runner.log< above"
+    by_hand
     return 1
   fi
 }
