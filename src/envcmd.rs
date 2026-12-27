@@ -261,11 +261,18 @@ fn staged_id(repo: &Repo, path: &str) -> Option<String> {
  *
  * Err: the commit has to be stopped (no key, a broken env file): a commit must not silently
  * go out with an encrypted file which is older than the plain one.
+ *
+ * One thing git doesn't allow: it decides whether there is anything to commit BEFORE it looks
+ * at what this hook staged. A commit in which the encrypted file is the only change ends with
+ * "nothing to commit", with the file staged: the same git commit run again takes it. Then the
+ * last line returned says so (fine = false: to be shown as a note, not as a success).
  */
-pub fn hook_encrypt(repo: &Repo) -> Result<Vec<String>, String> {
+pub fn hook_encrypt(repo: &Repo) -> Result<Vec<(bool, String)>, String> {
     let env = config::load_env(&repo.root)?;
     let mut password = Password(None);
     let mut lines = Vec::new();
+    // exit code 0: nothing is staged for this commit yet
+    let nothing_staged = repo.ok(&["diff", "--cached", "--quiet"]);
     for pair in &env.pairs {
         let Some(plain) = read(&repo.root, &pair.plain)? else { continue };
         let current = read(&repo.root, &pair.encrypted)?;
@@ -284,10 +291,16 @@ pub fn hook_encrypt(repo: &Repo) -> Result<Vec<String>, String> {
         repo.git(&["--literal-pathspecs", "add", "--", &pair.encrypted])?;
         let staged = staged_id(repo, &pair.encrypted) != before;
         if written {
-            lines.push(format!("encrypted and added to this commit: {} -> {}", pair.plain, pair.encrypted));
+            lines.push((true, format!("encrypted and added to this commit: {} -> {}", pair.plain, pair.encrypted)));
         } else if staged {
-            lines.push(format!("added to this commit: {} (it was not staged)", pair.encrypted));
+            lines.push((true, format!("added to this commit: {} (it was not staged)", pair.encrypted)));
         }
+    }
+    if nothing_staged && !lines.is_empty() {
+        lines.push((
+            false,
+            "nothing else is staged: if git says \"nothing to commit\" now (it decided before this hook ran), the encrypted file is staged: run the same git commit once more".to_string(),
+        ));
     }
     Ok(lines)
 }

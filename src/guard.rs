@@ -179,8 +179,12 @@ fn pre_commit(repo: &Repo) -> Result<i32, String> {
     // everything below already looks at the commit as it will be
     match crate::envcmd::hook_encrypt(repo) {
         Ok(lines) => {
-            for line in lines {
-                eprintln!("{}", green(&format!("gitz: {line}")));
+            for (fine, line) in lines {
+                if fine {
+                    eprintln!("{}", green(&format!("gitz: {line}")));
+                } else {
+                    eprintln!("{}", yellow(&format!("gitz note: {line}")));
+                }
             }
         }
         Err(e) => {

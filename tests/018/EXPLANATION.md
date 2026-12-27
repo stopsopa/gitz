@@ -15,8 +15,11 @@ Repository `a` with one pair `.env::.env.enc`, `.env` ignored by git.
 - `.env` changed and no key in the agent: the commit is stopped (it would go out with an old
   `.env.enc`), the message names `git commit --no-verify` as the way around
 - with the key: `git commit -a` writes and commits the new `.env.enc`
-- only `.env` changed, nothing staged: a plain `git commit` is enough
-- `gitz encrypt` by hand and no `git add`: the next commit stages `.env.enc` itself
+- only `.env` changed, nothing else in the commit: the limit of git. It decides whether there
+  is anything to commit before it looks at what the hook staged, so the first `git commit`
+  ends with "nothing to commit" (exit code 1) and `.env.enc` staged; gitz prints a note saying
+  to run the same commit once more, and the second one takes it
+- `gitz encrypt` by hand and no `git add .env.enc`: the next commit stages it itself
 
 **clone, git pull (gitz init, post-merge) decrypt:**
 

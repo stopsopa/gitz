@@ -107,25 +107,33 @@ test "with the key: git commit -a encrypts the changed .env, the new .env.enc is
 git -C "${WORK}/a" tag v2
 sed -i.bak 's/token 2/token 3/' "${WORK}/a/.env" && rm "${WORK}/a/.env.bak"
 
-# nothing which git tracks changed: only the ignored .env
-COMMAND='cd "${WORK}/a" && git commit -q -m "token 3" 2>&1; git show --name-only --format= HEAD; git status --short && echo "clean"'
+# Nothing which git tracks changed, only the ignored .env. git decides "is there anything to
+# commit" before it looks at what the hook staged: the first commit ends with "nothing to commit"
+# and .env.enc staged, the second one takes it. gitz says so
+COMMAND='cd "${WORK}/a" && git commit -q -m "token 3" 2>&1 | has "gitz: encrypted and added to this commit: .env -> .env.enc" "gitz note: nothing else is staged" "run the same git commit once more" "nothing to commit"; echo "exit code of the first git commit: ${PIPESTATUS[0]}"; git status --short; git commit -q -m "token 3" 2>&1; git show --name-only --format= HEAD; git status --short && echo "clean"'
 EXPECTED_STDOUT="gitz: encrypted and added to this commit: .env -> .env.enc
+gitz note: nothing else is staged
+run the same git commit once more
+nothing to commit
+exit code of the first git commit: 1
+M  .env.enc
 .env.enc
 clean"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "only .env changed, nothing staged: a plain git commit is enough, .env.enc is the commit"
+test "only .env changed, nothing else in the commit: git says nothing to commit, .env.enc is staged and gitz says to commit once more; the second commit takes it"
 
 # gitz encrypt by hand and no git add: the commit takes it too
 sed -i.bak 's/token 3/token 4/' "${WORK}/a/.env" && rm "${WORK}/a/.env.bak"
 
-COMMAND='cd "${WORK}/a" && gitz encrypt && git commit -q -m "token 4" 2>&1; git show --name-only --format= HEAD'
+COMMAND='cd "${WORK}/a" && echo "w" >> other.txt && git add other.txt && gitz encrypt && git commit -q -m "token 4" 2>&1; git show --name-only --format= HEAD'
 EXPECTED_STDOUT="encrypted: .env -> .env.enc
 gitz: added to this commit: .env.enc (it was not staged)
-.env.enc"
+.env.enc
+other.txt"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "gitz encrypt by hand without git add: the next commit stages .env.enc itself"
+test "gitz encrypt by hand without git add of .env.enc: the next commit stages it itself"
 
 ( cd "${WORK}/a" && git push -q -u origin main 2> /dev/null ) || fail "git push failed"
 
@@ -142,7 +150,7 @@ EXPECTED_CODE="0"
 test "a clone: gitz init creates .env from .env.enc (readable only by the owner)"
 
 sed -i.bak 's/token 4/token 5/' "${WORK}/a/.env" && rm "${WORK}/a/.env.bak"
-( cd "${WORK}/a" && git commit -q -m "token 5" 2> /dev/null && git push -q 2> /dev/null ) || fail "commit / push of token 5 failed"
+( cd "${WORK}/a" && echo "t5" >> other.txt && git commit -q -a -m "token 5" 2> /dev/null && git push -q 2> /dev/null ) || fail "commit / push of token 5 failed"
 
 COMMAND='cd "${WORK}/b" && git pull -q 2>&1; grep SECRET_TOKEN .env; gitz status | grep -A 1 "^GITZ_ENV" | tail -n 1'
 EXPECTED_STDOUT="gitz: decrypted: .env.enc -> .env (GITZ_ENV)
@@ -164,7 +172,7 @@ EXPECTED_CODE="0"
 test "a pull which doesn't change .env.enc: nothing is said, the local change of .env waits for the next commit"
 
 sed -i.bak 's/token 5/token 6/' "${WORK}/a/.env" && rm "${WORK}/a/.env.bak"
-( cd "${WORK}/a" && git commit -q -m "token 6" 2> /dev/null && git push -q 2> /dev/null ) || fail "commit / push of token 6 failed"
+( cd "${WORK}/a" && echo "t6" >> other.txt && git commit -q -a -m "token 6" 2> /dev/null && git push -q 2> /dev/null ) || fail "commit / push of token 6 failed"
 
 COMMAND='cd "${WORK}/b" && git pull -q 2>&1; grep -c "LOCAL=mine" .env; grep SECRET_TOKEN .env'
 EXPECTED_STDOUT="gitz warning: GITZ_ENV: .env.enc changed, and .env has changes of yours which are in no commit: .env was NOT overwritten

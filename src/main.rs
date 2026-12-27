@@ -241,7 +241,9 @@ variables, comments and layout stay readable). Pairs in gitz.sh, next to GITZ_LI
     It is automatic, by the hooks of gitz:
 
   git commit            a plain file which changed is encrypted, and its encrypted file goes
-                        into that commit. Without the key the commit is stopped
+                        into that commit. Without the key the commit is stopped.
+                        When nothing else is in the commit git says "nothing to commit" (it
+                        decides before the hook): the file is staged, commit once more
   git pull / checkout   an encrypted file which changed is decrypted into its plain file.
                         A plain file with changes of yours which are in no commit is never
                         overwritten: a warning says how to keep yours or take the new one
