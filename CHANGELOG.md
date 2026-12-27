@@ -2,6 +2,34 @@
 
 Written by [release-please](https://github.com/googleapis/release-please) from the commit messages: a new section is added on top when the release pull request is merged, the same text is the top of the GitHub release page. See [RELEASE.md](RELEASE.md). The sections up to `v0.0.4` were written by hand, and `v0.1.0` - `v0.3.2` have none: see their [release pages](https://github.com/stopsopa/gitz/releases).
 
+## [1.0.0](https://github.com/stopsopa/gitz/compare/v0.7.0...v1.0.0) (2026-12-27)
+
+
+### ⚠ BREAKING CHANGES
+
+* **env:** pairs "plain::encrypted" in GITZ_ENV and the commands gitz encrypt / gitz decrypt are removed. Write the path of the plain file alone into GITZ_ENV, take it out of .gitignore, git add it, and git rm the .env.enc file.
+
+### Features
+
+* **env:** add GITZ_ENV pairs with gitz encrypt and gitz decrypt ([794c52d](https://github.com/stopsopa/gitz/commit/794c52d8e91ebdb0619c762c9f7a4f91c67e5642))
+* **env:** GITZ_ENV lists the files themselves, encrypted by the filter of git ([1b0e4d9](https://github.com/stopsopa/gitz/commit/1b0e4d9496a6b36bee2d7e849b7372f6609df85c))
+* **xx:** ask what to do when ghrunner is called without an argument ([5212688](https://github.com/stopsopa/gitz/commit/52126883252d9815570687f3de9db6e662bdefcb))
+* **xx:** keep the ghrunner menu open until esc ([fffd9c4](https://github.com/stopsopa/gitz/commit/fffd9c4b1eb6265da2587375e500f34fca8dbf04))
+* **xx:** make running / not running stand out in ghrunner status ([ebe7b2b](https://github.com/stopsopa/gitz/commit/ebe7b2bf5ae43f48d7fbdce566ea92d8621253a3))
+* **xx:** name the skill in ghrunner status ([49a1dfb](https://github.com/stopsopa/gitz/commit/49a1dfba1e9ce27cb15f07d0ae358754f04baabd))
+* **xx:** print the link to the setup guide in ghrunner status ([e3ba450](https://github.com/stopsopa/gitz/commit/e3ba45044d0946598a7197cb7ae6bf2c8c4c06a9))
+* **xx:** print the runners page of github in ghrunner status ([0a09303](https://github.com/stopsopa/gitz/commit/0a093039835adc9589e090ff0bd9c6f241aec02b))
+* **xx:** stop the self-hosted runner after idle minutes ([5cc1c81](https://github.com/stopsopa/gitz/commit/5cc1c81e5c7d7b02a98790f29f7999ce84f66411))
+
+
+### Bug Fixes
+
+* **ci:** skip the cargo cache on the self-hosted runner ([ba93dbf](https://github.com/stopsopa/gitz/commit/ba93dbf430b48d224d9f26a2d9306ed9bcfd5cad))
+* **env:** say to commit once more when the encrypted file is the only change ([dc4ab81](https://github.com/stopsopa/gitz/commit/dc4ab813ba88de86e0f1ef768ab45383d8a3626a))
+* **xx:** say how to start the runner by hand when start fails ([1210d3a](https://github.com/stopsopa/gitz/commit/1210d3a662a358e4f669fc97db965f76c03ff578))
+* **xx:** start the runner without nohup ([5c9baba](https://github.com/stopsopa/gitz/commit/5c9baba2c15e9f1e66cb17855286b914b18ada75))
+* **xx:** stop the runner with the term signal, then kill ([799f4c0](https://github.com/stopsopa/gitz/commit/799f4c0190c20efa21ea47e58134d6415f903983))
+
 ## [0.7.0](https://github.com/stopsopa/gitz/compare/v0.6.0...v0.7.0) (2026-12-27)
 
 
