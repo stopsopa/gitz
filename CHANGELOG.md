@@ -2,6 +2,14 @@
 
 Written by [release-please](https://github.com/googleapis/release-please) from the commit messages: a new section is added on top when the release pull request is merged, the same text is the top of the GitHub release page. See [RELEASE.md](RELEASE.md). The sections up to `v0.0.4` were written by hand, and `v0.1.0` - `v0.3.2` have none: see their [release pages](https://github.com/stopsopa/gitz/releases).
 
+## [0.6.0](https://github.com/stopsopa/gitz/compare/v0.5.0...v0.6.0) (2026-12-27)
+
+
+### Features
+
+* **xx:** ask what to do when ghrunner is called without an argument ([5212688](https://github.com/stopsopa/gitz/commit/52126883252d9815570687f3de9db6e662bdefcb))
+* **xx:** print the runners page of github in ghrunner status ([0a09303](https://github.com/stopsopa/gitz/commit/0a093039835adc9589e090ff0bd9c6f241aec02b))
+
 ## [0.5.0](https://github.com/stopsopa/gitz/compare/v0.4.0...v0.5.0) (2026-12-27)
 
 
