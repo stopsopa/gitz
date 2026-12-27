@@ -2,6 +2,13 @@
 
 Written by [release-please](https://github.com/googleapis/release-please) from the commit messages: a new section is added on top when the release pull request is merged, the same text is the top of the GitHub release page. See [RELEASE.md](RELEASE.md). The sections up to `v0.0.4` were written by hand, and `v0.1.0` - `v0.3.2` have none: see their [release pages](https://github.com/stopsopa/gitz/releases).
 
+## [0.5.0](https://github.com/stopsopa/gitz/compare/v0.4.0...v0.5.0) (2026-12-27)
+
+
+### Features
+
+* **env:** add GITZ_ENV pairs with gitz encrypt and gitz decrypt ([794c52d](https://github.com/stopsopa/gitz/commit/794c52d8e91ebdb0619c762c9f7a4f91c67e5642))
+
 ## [0.4.0](https://github.com/stopsopa/gitz/compare/v0.3.2...v0.4.0) (2026-12-27)
 
 
