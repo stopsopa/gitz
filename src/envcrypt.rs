@@ -4,12 +4,12 @@
  * https://github.com/stopsopa/securenv does, compiled into gitz, in the very same format
  * (its version 3), byte for byte:
  *
- *   gitz encrypt     is     securenv encrypt .env .env.enc --mask ENCODEMASK --password "..."
- *   gitz decrypt     is     securenv decrypt .env.enc .env --mask ENCODEMASK --password "..."
+ *   git add (clean filter)       is   securenv encrypt .env <stored> --mask ENCODEMASK --password "..."
+ *   checkout (smudge filter)     is   securenv decrypt <stored> .env --mask ENCODEMASK --password "..."
  *
  * with the password made by gitz from the key of the ssh-agent (crypto::env_password).
  *
- *   # plain                              # encrypted
+ *   # working directory                  # stored in git
  *   ENCODEMASK="/^SECRET_/"              ENCODEMASK="/^SECRET_/"
  *   DB_HOST="localhost"                  DB_HOST="localhost"
  *   SECRET_KEY='abc' # inline            SECRET_KEY="securenv:A2Q6RCZ..."
@@ -25,7 +25,12 @@
  *   - every comment line which starts with ## (the text after it), whatever the mask says
  *
  * The encryption is deterministic: the same password + name + value always give the same
- * text, so a file which did not change gives the same encrypted file (nothing to commit).
+ * text. That is what makes it work as a filter of git: a file which did not change gives the
+ * same stored file (git sees: not modified), and one edited value changes one stored line.
+ *
+ * One difference to securenv: a value which already starts with "securenv:" is not encrypted
+ * again. The filter gets such a file in a clone where "gitz init" was not run yet (the working
+ * file is the stored one), and it has to pass unchanged.
  * Each value is tied to the name of its variable: moved under another name it doesn't open.
  *
  *   key   = Argon2id(password, salt = first 16 bytes of SHA-256("securenv:v3:salt:" + name))
@@ -263,7 +268,8 @@ fn resolve_mask(mask_var: &str, storage: &HashMap<String, String>) -> Result<Reg
  * The content of an env file, encrypted or decrypted: the values of the variables matched by
  * the mask, and the ## comments. Everything else, and the layout, is kept as it is.
  *
- * Encrypt: the whole right-hand side becomes "securenv:<base64>" in double quotes.
+ * Encrypt: the whole right-hand side becomes "securenv:<base64>" in double quotes. A value
+ * which is encrypted already is copied unchanged.
  * Decrypt: it comes back exactly as it was. A value which doesn't start with securenv: is
  * copied unchanged (so decrypting a plain file changes nothing).
  */
@@ -279,9 +285,30 @@ pub fn process(mode: Mode, content: &str, mask_var: &str, password: &str) -> Res
         })
         .collect();
     let mask = resolve_mask(mask_var, &storage)?;
-    // The mask variable has to stay readable: encrypted, "gitz decrypt" would read
+    apply(mode, items, mask_var, &storage, &|key| mask.is_match(key), password)
+}
+
+/**
+ * Every encrypted value of the content decrypted, whatever the mask says and without needing
+ * one: for "git diff" (gitz textconv), which gets the stored content of a file and nothing
+ * else, not even its path. Decrypting needs no choice: an encrypted value says so itself.
+ */
+pub fn decrypt_all(content: &str, password: &str) -> Result<String, String> {
+    apply(Mode::Decrypt, parse_items(content)?, "", &HashMap::new(), &|_| true, password)
+}
+
+// The work of process and decrypt_all. matched: is the variable of this name to be transformed
+fn apply(
+    mode: Mode,
+    items: Vec<Item<'_>>,
+    mask_var: &str,
+    storage: &HashMap<String, String>,
+    matched: &dyn Fn(&str) -> bool,
+    password: &str,
+) -> Result<String, String> {
+    // The mask variable has to stay readable: encrypted, a checkout would read
     // "securenv:..." as the mask, match nothing, and leave every value encrypted without a word
-    if mode == Mode::Encrypt && storage.contains_key(mask_var) && mask.is_match(mask_var) {
+    if mode == Mode::Encrypt && storage.contains_key(mask_var) && matched(mask_var) {
         return Err(format!(
             "the mask of var '{mask_var}' matches '{mask_var}' itself: it would be encrypted, and nothing could be decrypted without it. Change the mask so it doesn't match its own name"
         ));
@@ -294,6 +321,7 @@ pub fn process(mode: Mode, content: &str, mask_var: &str, password: &str) -> Res
 
             // ## comments: always, whatever the mask says
             Item::Comment { prefix, payload, cr } => match mode {
+                Mode::Encrypt if payload.starts_with(PREFIX) => format!("{prefix}{payload}{cr}"),
                 Mode::Encrypt => {
                     let encoded = encrypt_value(payload, password, COMMENT_AD)
                         .map_err(|e| format!("encrypt failed for ## comment: {e}"))?;
@@ -310,8 +338,9 @@ pub fn process(mode: Mode, content: &str, mask_var: &str, password: &str) -> Res
             },
 
             Item::Assign { lhs, key, rhs, raw, cr } => {
-                if mask.is_match(key) {
+                if matched(key) {
                     match mode {
+                        Mode::Encrypt if unquote(rhs.trim()).starts_with(PREFIX) => raw,
                         // the value is deliberately not in the message: it is a plain secret
                         Mode::Encrypt => {
                             let encoded = encrypt_value(&rhs, password, key.as_bytes())
@@ -335,6 +364,42 @@ pub fn process(mode: Mode, content: &str, mask_var: &str, password: &str) -> Res
     }
     // split('\n') + join("\n") keeps the new line at the end (or its lack) of the original
     Ok(out.join("\n"))
+}
+
+// does the text have any encrypted value
+pub fn has_encrypted(content: &str) -> bool {
+    content.contains(PREFIX)
+}
+
+/**
+ * What of the content should be encrypted and is not: the names of the variables matched by
+ * the mask whose value is plain, and "## comment" when a ## comment is. Empty: the content is
+ * as it has to be stored. No key is needed, only the mask: this is how a stored version is
+ * checked (gitz verify, the hooks, gitz status), and how the filter knows that there is
+ * nothing to do.
+ */
+pub fn plain_names(content: &str, mask_var: &str) -> Result<Vec<String>, String> {
+    let items = parse_items(content)?;
+    let storage: HashMap<String, String> = items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Assign { key, rhs, .. } => Some((key.to_string(), unquote(rhs.trim()).to_string())),
+            _ => None,
+        })
+        .collect();
+    let mask = resolve_mask(mask_var, &storage)?;
+    let mut names: Vec<String> = Vec::new();
+    for item in &items {
+        let name = match item {
+            Item::Comment { payload, .. } if !payload.starts_with(PREFIX) => "## comment".to_string(),
+            Item::Assign { key, rhs, .. } if mask.is_match(key) && !unquote(rhs.trim()).starts_with(PREFIX) => key.to_string(),
+            _ => continue,
+        };
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    Ok(names)
 }
 
 #[cfg(test)]
@@ -411,6 +476,31 @@ mod tests {
             let e = process(Mode::Decrypt, text, "M", "p").unwrap_err();
             assert!(e.contains(part), ">{text}< gave >{e}<, expected >{part}<");
         }
+    }
+
+    #[test]
+    fn encrypting_twice_changes_nothing() {
+        assert_eq!(process(Mode::Encrypt, ENCRYPTED, "ENCODEMASK", PASSWORD).unwrap(), ENCRYPTED);
+        // a half encrypted file: only what is still plain is encrypted
+        let half = ENCRYPTED.replace("DB_HOST=\"localhost\"", "DB_HOST=\"localhost\"\nSECRET_NEW=1");
+        let whole = process(Mode::Encrypt, &half, "ENCODEMASK", PASSWORD).unwrap();
+        assert_eq!(whole.replace(whole.lines().nth(3).unwrap(), "").replace("\n\n", "\n"), ENCRYPTED);
+        assert!(whole.lines().nth(3).unwrap().starts_with("SECRET_NEW=\"securenv:"));
+    }
+
+    #[test]
+    fn decrypts_everything_without_a_mask() {
+        assert_eq!(decrypt_all(ENCRYPTED, PASSWORD).unwrap(), PLAIN);
+        assert_eq!(decrypt_all(PLAIN, PASSWORD).unwrap(), PLAIN);
+        assert!(decrypt_all(ENCRYPTED, "other").unwrap_err().contains("decrypt failed for"));
+    }
+
+    #[test]
+    fn what_is_still_plain() {
+        assert_eq!(plain_names(PLAIN, "ENCODEMASK").unwrap(), vec!["SECRET_KEY", "SECRET_API_TOKEN", "SECRET_SPACED", "## comment", "PEM"]);
+        assert_eq!(plain_names(ENCRYPTED, "ENCODEMASK").unwrap(), Vec::<String>::new());
+        assert!(has_encrypted(ENCRYPTED) && !has_encrypted(PLAIN));
+        assert!(plain_names("A=1\n", "ENCODEMASK").unwrap_err().contains("mask var 'ENCODEMASK' not found"));
     }
 
     #[test]

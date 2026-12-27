@@ -9,7 +9,7 @@
  *   filter.rs     called by git: clean, smudge, textconv, merge
  *   guard.rs      called by git (hooks) and by a person / CI: verify
  *   commands.rs   called by a person: init, add, remove, status, rekey
- *   envcmd.rs     called by a person: encrypt, decrypt (the pairs of GITZ_ENV)
+ *   envcmd.rs     GITZ_ENV in gitz init, status, rekey
  *   envcrypt.rs   an env file with encrypted values (the format of securenv)
  *   agent.rs      a signature of the ssh-agent, for the password of GITZ_ENV
  *   envfile.rs    .git/.env or .env of a repository: values which win over the shell
@@ -187,10 +187,6 @@ In a git repository:
                         change {key}, commit, push).
                         --rewrap-only: only the key lines of the files change
 
-  gitz encrypt [<file>...]
-  gitz decrypt [<file>...]
-                        env files with encrypted VALUES, see "GITZ_ENV" below
-
   gitz --help
   gitz --version
   gitz --update [<tag> | --check]
@@ -223,45 +219,28 @@ above has a line named after it (.git/.env or .env) between "shell" and "used by
                         applied, as NAME=value lines
   gitz --env export     the same as "export NAME=value": eval "$(gitz --env export)"
 
-GITZ_ENV: env files which are committed with only their values encrypted (names of the
-variables, comments and layout stay readable). Pairs in gitz.sh, next to GITZ_LIST:
+GITZ_ENV: env files stored in git with only their VALUES encrypted (names of the variables,
+comments and layout stay readable). A second list in gitz.sh, next to GITZ_LIST:
 
     GITZ_ENV=(
-        ".env::.env.enc"
+        ".env"
     )
     GITZ_MASK="ENCODEMASK"
 
-    "plain file::encrypted file", paths relative to the root. The plain file stays on this
-    machine (put it into .gitignore), the encrypted one is committed like any other file.
-    GITZ_MASK is optional: the name of the variable of the env file which holds the mask,
-    a regular expression: a variable whose name matches it gets its value encrypted
-    (default: ENCODEMASK, e.g. a line ENCODEMASK="/^SECRET_/" in .env). Lines which start
-    with ## are encrypted too.
+    The files themselves, committed like any other file (not in .gitignore). It works the
+    same way as GITZ_LIST, through the same filter: plain in the working directory, git add
+    encrypts the values, checkout / pull decrypt them. Nothing to run, no second file.
+    Which values: those of the variables whose NAME matches the mask, a regular expression
+    which is the value of a variable of that same file (GITZ_MASK names it, optional,
+    default ENCODEMASK), e.g. a line ENCODEMASK="/^SECRET_/" in .env. And every comment
+    line which starts with ##. A file is on one of the two lists, never on both.
 
-    It is automatic, by the hooks of gitz:
-
-  git commit            a plain file which changed is encrypted, and its encrypted file goes
-                        into that commit. Without the key the commit is stopped.
-                        When nothing else is in the commit git says "nothing to commit" (it
-                        decides before the hook): the file is staged, commit once more
-  git pull / checkout   an encrypted file which changed is decrypted into its plain file.
-                        A plain file with changes of yours which are in no commit is never
-                        overwritten: a warning says how to keep yours or take the new one
-  gitz init             in a new clone: creates the plain files
-
-    and by hand at any time:
-
-  gitz encrypt          every pair: plain file -> encrypted file (.env -> .env.enc)
-  gitz decrypt          every pair: encrypted file -> plain file, which is overwritten
-                        (.env.enc -> .env)
-  gitz encrypt <file>...
-  gitz decrypt <file>...
-                        only the pairs of these files (either file of a pair names it)
-
-    The password comes from the key of
-    {key} in the ssh-agent (the same key in another clone: the same password), and
-    the same file always gives the same encrypted file. gitz rekey writes the encrypted
-    files again for the new key. The format is the one of https://github.com/stopsopa/securenv
+    The password comes from the key of {key} in the ssh-agent (the same key in
+    another clone: the same password). The same file always gives the same stored file, one
+    edited value changes one stored line. git diff shows plain text. gitz status, gitz
+    verify and the hooks check these files like the listed ones (a value stored plain stops
+    the commit and the push), gitz rekey encrypts the values again for the new key.
+    The format is the one of https://github.com/stopsopa/securenv
 
 Encryption: format ssenc1 of https://github.com/stopsopa/encrypt (AES-256-CTR + HMAC-SHA-256,
 text line by line: an edit changes only the edited lines of the stored file).
@@ -284,7 +263,7 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
     // when there is none). Not the commands git calls (their stdout is data or belongs to
     // git), not --env (its stdout is for eval), not --version (one exact line, also read by
     // --update), not --help (it says it in its text).
-    if matches!(command.as_str(), "init" | "add" | "remove" | "status" | "rekey" | "verify" | "encrypt" | "decrypt" | "--update") {
+    if matches!(command.as_str(), "init" | "add" | "remove" | "status" | "rekey" | "verify" | "--update") {
         if let Some(summary) = envfile::summary() {
             println!("{summary}");
         } else if let Some(refused) = &envfile::loaded().refused {
@@ -308,8 +287,6 @@ fn dispatch(args: &[String]) -> Result<i32, String> {
         "status" => commands::status(rest),
         "rekey" => commands::rekey(rest),
         "verify" => guard::verify(rest),
-        "encrypt" => envcmd::encrypt(rest),
-        "decrypt" => envcmd::decrypt(rest),
         "filter-process" => filter::process(),
         "clean" | "smudge" => filter::one(command, rest),
         "textconv" => filter::textconv(rest),

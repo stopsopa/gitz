@@ -1,5 +1,5 @@
 #
-# Test 016: GITZ_ENV: gitz encrypt and gitz decrypt, env files with encrypted values.
+# Test 016: GITZ_ENV: env files stored in git with encrypted values, through the filter of git.
 #
 # usage (pwd doesn't matter, after /bin/bash compile.sh):
 #
@@ -36,28 +36,15 @@ function shape {
   sed -E 's#securenv:[A-Za-z0-9+/=]+#securenv:<...>#g' "${@}"
 }
 
-# ---------- GITZ_ENV of gitz.sh is empty (as it comes from the template) ----------
-
-COMMAND='cd "${WORK}/a" && gitz encrypt'
-EXPECTED_STDOUT=""
-EXPECTED_STDERR='gitz error: nothing is listed in GITZ_ENV of gitz.sh: add the pairs "plain file::encrypted file" there, e.g.
-    GITZ_ENV=(
-        ".env::.env.enc"
-    )'
-EXPECTED_CODE="1"
-test "gitz encrypt with an empty GITZ_ENV in gitz.sh: says what to write there"
-
-# ---------- two pairs ----------
-
-# the template came with an empty GITZ_ENV=( ): it is replaced with the two pairs
+# the template came with an empty GITZ_ENV=( ): it is replaced with two files
 sed -i.bak '/^GITZ_ENV=(/,/^)/d' "${WORK}/a/gitz.sh" && rm "${WORK}/a/gitz.sh.bak"
 
 cat <<'EEE' >> "${WORK}/a/gitz.sh"
 
 GITZ_ENV=(
-    ".env::.env.enc"
-    # a comment between the pairs
-    "conf/prod env.env::conf/enc/prod env.env.enc"   # a space in the path, a directory which is not there yet
+    ".env"
+    # a comment between the files
+    "conf/prod env.env"   # a space in the path
 )
 EEE
 
@@ -88,14 +75,17 @@ EEE
 
 cp "${WORK}/a/.env" "${WORK}/env.original"
 
-COMMAND='cd "${WORK}/a" && gitz encrypt'
-EXPECTED_STDOUT="encrypted: .env -> .env.enc
-encrypted: conf/prod env.env -> conf/enc/prod env.env.enc"
+# ---------- git add encrypts the values, the working file stays plain ----------
+
+COMMAND='cd "${WORK}/a" && git add gitz.sh .env "conf/prod env.env" && git commit -q -m "env files" 2>&1; cmp -s .env "${WORK}/env.original" && echo "the working file was not touched"; git status --short && echo "git: clean"'
+EXPECTED_STDOUT="gitz: committed with encrypted values: .env, conf/prod env.env
+the working file was not touched
+git: clean"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "gitz encrypt: every pair, plain file -> encrypted file (its directory is created)"
+test "git add + git commit of the files of GITZ_ENV: nothing else to run, the working file stays plain"
 
-COMMAND='cd "${WORK}/a" && shape .env.enc && echo "---" && shape "conf/enc/prod env.env.enc"'
+COMMAND='stored a HEAD:.env | shape && echo "---" && stored a "HEAD:conf/prod env.env" | shape'
 EXPECTED_STDOUT='# Database configuration
 ENCODEMASK="/^(SECRET_|PEM<dollar>)/"
 DB_HOST="localhost"
@@ -114,246 +104,186 @@ SECRET_PROD="securenv:<...>"
 PUBLIC_URL=https://example.com'
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "the encrypted file: only values matched by the mask and ## comments are encrypted (a value of 3 lines is one line), the rest is as it was"
+test "what git stores: only values matched by the mask and ## comments are encrypted (a value of 3 lines is one line), the rest is as it was"
 
-COMMAND='cd "${WORK}/a" && cat .env.enc "conf/enc/prod env.env.enc" | has "quoted" "inline comment" "tok en" "value" "hidden" "BEGIN" "line two" "prod-password" "localhost"; cmp -s .env "${WORK}/env.original" && echo "the plain file was not touched"'
-EXPECTED_STDOUT="localhost
-the plain file was not touched"
+COMMAND='{ stored a HEAD:.env; stored a "HEAD:conf/prod env.env"; } | has "quoted" "inline comment" "tok en" "value" "hidden" "BEGIN" "line two" "prod-password" "localhost"'
+EXPECTED_STDOUT="localhost"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "nothing of the secrets is readable in the encrypted files (quotes and inline comments are encrypted with the value)"
+test "nothing of the secrets is readable in what git stores (quotes and inline comments are encrypted with the value)"
 
-cp "${WORK}/a/.env.enc" "${WORK}/enc.first"
+# ---------- deterministic: git sees an unchanged file as unchanged ----------
 
-COMMAND='cd "${WORK}/a" && gitz encrypt && cmp -s .env.enc "${WORK}/enc.first" && echo "byte for byte the same"'
-EXPECTED_STDOUT="not changed: .env -> .env.enc
-not changed: conf/prod env.env -> conf/enc/prod env.env.enc
-byte for byte the same"
+COMMAND='cd "${WORK}/a" && BEFORE="$(git rev-parse :.env)" && touch .env && git add .env && git status --short && [[ "$(git rev-parse :.env)" == "${BEFORE}" ]] && echo "staged again: the very same stored file"'
+EXPECTED_STDOUT="staged again: the very same stored file"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "deterministic: encrypting again gives the same file, and says that nothing changed"
+test "the same file encrypted again gives the same bytes: git has nothing to commit"
 
-# ---------- decrypt ----------
-
-rm "${WORK}/a/.env" "${WORK}/a/conf/prod env.env"
-
-COMMAND='cd "${WORK}/a" && gitz decrypt && cmp -s .env "${WORK}/env.original" && echo "exactly the original" && cat "conf/prod env.env" && ls -l .env | cut -c 1-10'
-EXPECTED_STDOUT="decrypted: .env.enc -> .env
-decrypted: conf/enc/prod env.env.enc -> conf/prod env.env
-exactly the original
-ENCODEMASK=^SECRET
-SECRET_PROD=prod-password
-PUBLIC_URL=https://example.com
--rw-------"
-EXPECTED_STDERR=""
-EXPECTED_CODE="0"
-test "gitz decrypt: the plain files come back byte for byte (quotes, inline comment, 3 lines of PEM), readable only by the owner"
-
-COMMAND='cd "${WORK}/a" && gitz decrypt'
-EXPECTED_STDOUT="not changed: .env.enc -> .env
-not changed: conf/enc/prod env.env.enc -> conf/prod env.env"
-EXPECTED_STDERR=""
-EXPECTED_CODE="0"
-test "gitz decrypt again: nothing changed"
-
-# ---------- one edited value = one changed line ----------
+# ---------- one edited value = one changed stored line, git diff shows plain text ----------
 
 sed -i.bak 's/^export SECRET_API_TOKEN=.*/export SECRET_API_TOKEN="another"/' "${WORK}/a/.env" && rm "${WORK}/a/.env.bak"
 echo "SECRET_NEW=new" >> "${WORK}/a/.env"
 
-COMMAND='cd "${WORK}/a" && gitz encrypt .env && diff "${WORK}/enc.first" .env.enc | grep -c "^[<>]" ; diff "${WORK}/enc.first" .env.enc | grep "^[<>]" | shape'
-EXPECTED_STDOUT='encrypted: .env -> .env.enc
-3
-< export SECRET_API_TOKEN="securenv:<...>"
-> export SECRET_API_TOKEN="securenv:<...>"
-> SECRET_NEW="securenv:<...>"'
-EXPECTED_STDERR=""
-# 1: the exit code of diff, the files are different
-EXPECTED_CODE="1"
-test "one edited value and one new variable: only these lines of the encrypted file change (a clean git diff)"
-
-# ---------- files given as arguments ----------
-
-echo "SECRET_MORE=x" >> "${WORK}/a/conf/prod env.env"
-echo "SECRET_MORE=y" >> "${WORK}/a/.env"
-
-COMMAND='cd "${WORK}/a/conf" && gitz encrypt "prod env.env" && cd enc && gitz decrypt "prod env.env.enc" && cd "${WORK}/a" && gitz encrypt "conf/enc/prod env.env.enc" && grep -c "SECRET_MORE" .env.enc'
-EXPECTED_STDOUT="encrypted: conf/prod env.env -> conf/enc/prod env.env.enc
-not changed: conf/enc/prod env.env.enc -> conf/prod env.env
-not changed: conf/prod env.env -> conf/enc/prod env.env.enc
-0"
-EXPECTED_STDERR=""
-EXPECTED_CODE="1"
-test "a file as argument (relative to the current directory, the plain or the encrypted one): only its pair, the other pair is not touched"
-
-COMMAND='cd "${WORK}/a" && gitz encrypt .env "conf/prod env.env" .env.enc'
-EXPECTED_STDOUT="encrypted: .env -> .env.enc
-not changed: conf/prod env.env -> conf/enc/prod env.env.enc"
+COMMAND='cd "${WORK}/a" && git diff -- .env | grep "^[+-][^+-]"; git commit -q -a -m "edit" 2>&1; git diff --no-textconv HEAD~1 HEAD -- .env | grep "^[+-][^+-]" | shape; git diff HEAD~1 HEAD -- .env | grep "^[+-][^+-]"'
+EXPECTED_STDOUT='-export SECRET_API_TOKEN="tok en"
++export SECRET_API_TOKEN="another"
++SECRET_NEW=new
+gitz: committed with encrypted values: .env
+-export SECRET_API_TOKEN="securenv:<...>"
++export SECRET_API_TOKEN="securenv:<...>"
++SECRET_NEW="securenv:<...>"
+-export SECRET_API_TOKEN="tok en"
++export SECRET_API_TOKEN="another"
++SECRET_NEW=new'
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "several files, the same pair named twice: every pair once"
+test "one edited value and one new variable: git diff shows plain text, the stored file changes in exactly these lines"
 
-COMMAND='cd "${WORK}/a" && gitz encrypt README.md; gitz decrypt --force'
-EXPECTED_STDOUT=""
-EXPECTED_STDERR="gitz error: >README.md< is not in a pair of GITZ_ENV of gitz.sh
-gitz error: usage: gitz decrypt [<file>...]   (no file: every pair of GITZ_ENV of gitz.sh)"
-EXPECTED_CODE="1"
-test "a file which is in no pair; an option"
+# ---------- checkout decrypts ----------
 
-# ---------- all or nothing ----------
-
-cp "${WORK}/a/.env.enc" "${WORK}/enc.second"
-echo "SECRET_LATER=z" >> "${WORK}/a/.env"
-mv "${WORK}/a/conf/prod env.env" "${WORK}/prod.saved"
-
-COMMAND='cd "${WORK}/a" && gitz encrypt; cmp -s .env.enc "${WORK}/enc.second" && echo "nothing was written"'
-EXPECTED_STDOUT="nothing was written"
-EXPECTED_STDERR="gitz error: >conf/prod env.env< doesn't exist, there is nothing to encrypt (GITZ_ENV: conf/prod env.env <-> conf/enc/prod env.env.enc; the other direction: gitz decrypt)"
+COMMAND='cd "${WORK}/a" && rm .env && git checkout -q -- .env 2>&1; grep -c "SECRET_NEW=new" .env; git checkout -q HEAD~1 2>&1; cmp -s .env "${WORK}/env.original" && echo "the older commit: exactly the original file (quotes, inline comment, 3 lines of PEM)"; git checkout -q main 2>&1; grep SECRET_API_TOKEN .env'
+EXPECTED_STDOUT="1
+gitz: decrypted: .env
+the older commit: exactly the original file (quotes, inline comment, 3 lines of PEM)
+gitz: decrypted: .env
+export SECRET_API_TOKEN=\"another\""
+EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "a plain file which doesn't exist: an error, and the other pair is not written either"
-
-mv "${WORK}/prod.saved" "${WORK}/a/conf/prod env.env"
+test "git checkout writes the plain file: a removed file, an older commit (byte for byte the original), and back"
 
 # ---------- the mask ----------
 
-cat <<'EEE' > "${WORK}/a/conf/prod env.env"
-SECRET_PROD=prod-password
-EEE
+printf 'SECRET_PROD=prod-password\n' > "${WORK}/a/conf/prod env.env"
 
-COMMAND='cd "${WORK}/a" && gitz encrypt "conf/prod env.env" 2>&1 | has "mask var '"'"'ENCODEMASK'"'"' not found in the file or in the environment" "ENCODEMASK=\"/^SECRET_/\""; ENCODEMASK="PROD<dollar>" gitz encrypt "conf/prod env.env" && shape "conf/enc/prod env.env.enc"'
+COMMAND='cd "${WORK}/a" && git add "conf/prod env.env" 2>&1 | has "mask var '"'"'ENCODEMASK'"'"' not found in the file or in the environment" "ENCODEMASK=\"/^SECRET_/\""; echo "exit code of git add: ${PIPESTATUS[0]}"; stored a ":conf/prod env.env" | has "prod-password"'
 EXPECTED_STDOUT="mask var 'ENCODEMASK' not found in the file or in the environment
 ENCODEMASK=\"/^SECRET_/\"
-encrypted: conf/prod env.env -> conf/enc/prod env.env.enc
-SECRET_PROD=\"securenv:<...>\""
+exit code of git add: 128"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "no mask variable in the file: an error which shows the line to add; the mask of the environment is used when the file has none"
+test "no mask variable in the file: git add is refused with the line to add, nothing plain is staged"
 
-cat <<'EEE' > "${WORK}/a/conf/prod env.env"
-ENCODEMASK=.
-SECRET_PROD=prod-password
-EEE
-
-COMMAND='cd "${WORK}/a" && gitz encrypt "conf/prod env.env" 2>&1 | has "the mask of var '"'"'ENCODEMASK'"'"' matches '"'"'ENCODEMASK'"'"' itself"; printf "ENCODEMASK=(\nA=1\n" > "conf/prod env.env"; gitz encrypt "conf/prod env.env" 2>&1 | has "invalid regex in mask var '"'"'ENCODEMASK'"'"'"; printf "ENCODEMASK=^A\nA=\"never closed\n" > "conf/prod env.env"; gitz encrypt "conf/prod env.env" 2>&1 | has "unterminated \" quoted value for var '"'"'A'"'"' starting at line 2"'
+COMMAND='cd "${WORK}/a" && printf "ENCODEMASK=.\nSECRET_PROD=x\n" > "conf/prod env.env"; git add "conf/prod env.env" 2>&1 | has "the mask of var '"'"'ENCODEMASK'"'"' matches '"'"'ENCODEMASK'"'"' itself"; printf "ENCODEMASK=(\nA=1\n" > "conf/prod env.env"; git add "conf/prod env.env" 2>&1 | has "invalid regex in mask var '"'"'ENCODEMASK'"'"'"; printf "ENCODEMASK=^A\nA=\"never closed\n" > "conf/prod env.env"; git add "conf/prod env.env" 2>&1 | has "unterminated \" quoted value for var '"'"'A'"'"' starting at line 2"'
 EXPECTED_STDOUT="the mask of var 'ENCODEMASK' matches 'ENCODEMASK' itself
 invalid regex in mask var 'ENCODEMASK'
 unterminated \" quoted value for var 'A' starting at line 2"
 EXPECTED_STDERR=""
-EXPECTED_CODE="1"
-test "a mask which would encrypt itself, a mask which is not a regular expression, a quote which is never closed: errors, nothing is written"
+EXPECTED_CODE="128"
+test "a mask which would encrypt itself, a mask which is not a regular expression, a quote which is never closed: git add is refused"
 
-# GITZ_MASK: another name for the variable which holds the mask
-cat <<'EEE' >> "${WORK}/a/gitz.sh"
-GITZ_MASK="MY_MASK"   # instead of ENCODEMASK
-EEE
+( cd "${WORK}/a" && git checkout -q HEAD -- "conf/prod env.env" ) || fail "can't restore conf/prod env.env"
 
-cat <<'EEE' > "${WORK}/a/conf/prod env.env"
-ENCODEMASK=^SECRET
-MY_MASK=^PUBLIC
-SECRET_PROD=prod-password
-PUBLIC_URL=https://example.com
-EEE
+# GITZ_MASK: another name for the variable which holds the mask. In a repository of its own:
+# the mask variable is one for all files of GITZ_ENV of a repository
+new_repo m
+(
+  cd "${WORK}/m" || exit 1
+  gitz init > /dev/null || exit 1
+  sed -i.bak '/^GITZ_ENV=(/,/^)/d' gitz.sh && rm gitz.sh.bak
+  printf '\nGITZ_ENV=(\n    "app.env"\n)\nGITZ_MASK="MY_MASK"   # instead of ENCODEMASK\n' >> gitz.sh
+  printf 'ENCODEMASK=^SECRET\nMY_MASK=^PUBLIC\nSECRET_PROD=prod-password\nPUBLIC_URL=https://example.com\n' > app.env
+) || fail "can't prepare repository m"
 
-COMMAND='cd "${WORK}/a" && gitz encrypt "conf/prod env.env" && shape "conf/enc/prod env.env.enc" && rm "conf/prod env.env" && gitz decrypt "conf/prod env.env" && grep PUBLIC_URL "conf/prod env.env"; gitz encrypt .env 2>&1 | has "mask var '"'"'MY_MASK'"'"' not found"'
-EXPECTED_STDOUT="encrypted: conf/prod env.env -> conf/enc/prod env.env.enc
-ENCODEMASK=^SECRET
+COMMAND='cd "${WORK}/m" && git add gitz.sh app.env && stored m :app.env | shape; printf "ENCODEMASK=^SECRET\nSECRET_PROD=x\n" > app.env; git add app.env 2>&1 | has "mask var '"'"'MY_MASK'"'"' not found"'
+EXPECTED_STDOUT="ENCODEMASK=^SECRET
 MY_MASK=^PUBLIC
 SECRET_PROD=prod-password
 PUBLIC_URL=\"securenv:<...>\"
-decrypted: conf/enc/prod env.env.enc -> conf/prod env.env
-PUBLIC_URL=https://example.com
 mask var 'MY_MASK' not found"
 EXPECTED_STDERR=""
-EXPECTED_CODE="1"
-test "GITZ_MASK in gitz.sh: the mask is taken from that variable, ENCODEMASK is an ordinary variable then"
-
-sed -i.bak '/^GITZ_MASK=/d' "${WORK}/a/gitz.sh" && rm "${WORK}/a/gitz.sh.bak"
+EXPECTED_CODE="128"
+test "GITZ_MASK in gitz.sh: the mask is taken from that variable, ENCODEMASK is an ordinary variable then; a file without that variable is refused"
 
 # ---------- the key ----------
 
-COMMAND='cd "${WORK}/a" && GITZ_SSH_KEY= gitz encrypt 2>&1 | has "gitz error: env var GITZ_SSH_KEY is not defined"; GITZ_SSH_KEY= gitz decrypt 2>&1 | has "gitz error: env var GITZ_SSH_KEY is not defined"'
-EXPECTED_STDOUT="gitz error: env var GITZ_SSH_KEY is not defined
-gitz error: env var GITZ_SSH_KEY is not defined"
-EXPECTED_STDERR=""
-EXPECTED_CODE="1"
-test "encrypt and decrypt need GITZ_SSH_KEY"
-
 key_unload 1
-cp "${WORK}/a/.env.enc" "${WORK}/enc.third"
+echo "SECRET_LATER=later" >> "${WORK}/a/.env"
 
-COMMAND='cd "${WORK}/a" && gitz encrypt 2>&1 | has "key ${FP1} is not loaded in ssh-agent" "has to be loaded in the ssh-agent" "ssh-add \"${WORK}/keys/key1\""; gitz decrypt 2>&1 | has "ssh-add \"${WORK}/keys/key1\""; cmp -s .env.enc "${WORK}/enc.third" && echo "nothing was written"'
+COMMAND='cd "${WORK}/a" && git add .env 2>&1 | has "key ${FP1} is not loaded in ssh-agent" "has to be loaded in the ssh-agent" "ssh-add \"${WORK}/keys/key1\""; echo "exit code of git add: ${PIPESTATUS[0]}"; GITZ_SSH_KEY= git add .env 2>&1 | has "env var GITZ_SSH_KEY is not defined"'
 EXPECTED_STDOUT="key ${FP1} is not loaded in ssh-agent
 has to be loaded in the ssh-agent
 ssh-add \"${WORK}/keys/key1\"
-ssh-add \"${WORK}/keys/key1\"
-nothing was written"
+exit code of git add: 128
+env var GITZ_SSH_KEY is not defined"
 EXPECTED_STDERR=""
-EXPECTED_CODE="0"
-test "the key is not in the ssh-agent: both stop and say which ssh-add to run"
+EXPECTED_CODE="128"
+test "the key is not in the ssh-agent, or GITZ_SSH_KEY is not defined: git add of a file of GITZ_ENV is refused"
 
 key_load 1
 
-# the three ways to name the key give the same password: the same encrypted file
-COMMAND='cd "${WORK}/a" && gitz encrypt .env > /dev/null && cp .env.enc "${WORK}/enc.fourth" && for VALUE in "${WORK}/keys/key1" "${KEY1}" "${FP1}"; do GITZ_SSH_KEY="${VALUE}" gitz encrypt .env; done'
-EXPECTED_STDOUT="not changed: .env -> .env.enc
-not changed: .env -> .env.enc
-not changed: .env -> .env.enc"
+# the three ways to name the key give the same password: the same stored file
+COMMAND='cd "${WORK}/a" && git add .env && FIRST="$(git rev-parse :.env)" && for VALUE in "${WORK}/keys/key1" "${KEY1}" "${FP1}"; do touch .env; GITZ_SSH_KEY="${VALUE}" git add .env; [[ "$(git rev-parse :.env)" == "${FIRST}" ]] && echo "the same stored file"; done'
+EXPECTED_STDOUT="the same stored file
+the same stored file
+the same stored file"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "private key file, public key file, fingerprint: the same key, the same password, the same encrypted file"
+test "private key file, public key file, fingerprint: the same key, the same password, the same stored file"
+
+( cd "${WORK}/a" && git commit -q -m "later" 2> /dev/null ) || fail "commit failed"
 
 # ---------- another key ----------
 
 key_load 2
 
-COMMAND='cd "${WORK}/a" && GITZ_SSH_KEY="${KEY2}" gitz decrypt .env 2>&1 | has "gitz error: >.env.enc<: decrypt failed for" "another key" "GITZ_SSH_KEY is ${FP2}"; GITZ_SSH_KEY="${KEY2}" gitz encrypt .env && cmp -s .env.enc "${WORK}/enc.fourth" || echo "another encrypted file"; gitz encrypt .env && cmp -s .env.enc "${WORK}/enc.fourth" && echo "back to the first one"'
-EXPECTED_STDOUT="gitz error: >.env.enc<: decrypt failed for
+COMMAND='cd "${WORK}/a" && rm .env && GITZ_SSH_KEY="${KEY2}" git checkout -q -- .env 2>&1 | has ">.env<: decrypt failed for" "another key"; git checkout -q -- .env && grep -c "SECRET_LATER=later" .env'
+EXPECTED_STDOUT=">.env<: decrypt failed for
 another key
-GITZ_SSH_KEY is ${FP2}
-encrypted: .env -> .env.enc
-another encrypted file
-encrypted: .env -> .env.enc
-back to the first one"
+1"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "another key: it can't decrypt, and it encrypts to another file; the first key gives the first file again"
+test "another key can't decrypt: the checkout fails and says why; the right key writes the file"
 
 key_unload 2
 
+# ---------- the guards read what is really stored ----------
+
+# staged around the filter (plumbing): the plain file as it is
+COMMAND='cd "${WORK}/a" && echo "y" > other.txt && git add other.txt && git update-index --cacheinfo "100644,$(git hash-object -w --no-filters .env),.env" && git commit -q -m "plain" 2>&1 | has "gitz pre-commit: this commit: >.env< is in GITZ_ENV of gitz.sh but these values are stored PLAIN: SECRET_KEY, SECRET_API_TOKEN, SECRET_SPACED, ## comment, PEM, SECRET_NEW, SECRET_LATER" "git add --renormalize" "gitz pre-commit: the commit is stopped"; gitz status | grep -A 3 "^\.env$"; echo "exit code of gitz status: ${PIPESTATUS[0]}"'
+EXPECTED_STDOUT="gitz pre-commit: this commit: >.env< is in GITZ_ENV of gitz.sh but these values are stored PLAIN: SECRET_KEY, SECRET_API_TOKEN, SECRET_SPACED, ## comment, PEM, SECRET_NEW, SECRET_LATER
+git add --renormalize
+gitz pre-commit: the commit is stopped
+.env
+    working directory        plain
+    staged                   PLAIN: SECRET_KEY, SECRET_API_TOKEN, SECRET_SPACED, ## comment, PEM, SECRET_NEW, SECRET_LATER
+    last commit              values encrypted
+exit code of gitz status: 1"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "a file of GITZ_ENV staged plain around the filter: pre-commit stops the commit and names the values, gitz status shows it and fails"
+
+COMMAND='cd "${WORK}/a" && git add --renormalize -- .env && git commit -q -m "other" 2>&1; gitz status | grep -A 3 "^GITZ_ENV"; gitz verify HEAD~3..HEAD'
+EXPECTED_STDOUT="GITZ_ENV: 2 file(s), stored in git with encrypted values (mask var: ENCODEMASK)
+.env
+    working directory        plain
+    staged                   values encrypted
+gitz verify: ok, 3 commit(s) checked, no listed file is stored plain (0 encrypted file version(s))"
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "the fix from the message works; gitz status lists the files, gitz verify (no key needed) finds nothing"
+
 # ---------- a broken GITZ_ENV is a broken gitz.sh ----------
+
+cp "${WORK}/a/gitz.sh" "${WORK}/gitz.sh.saved"
+sed -i.bak 's/^    "\.env"$/    ".env::.env.enc"/' "${WORK}/a/gitz.sh" && rm "${WORK}/a/gitz.sh.bak"
 
 # (git add of a NEW file below: git gives a file to the filter only when it has to read it, and
 # a file which did not change since it was staged is often not read at all, depending on timestamps)
-cp "${WORK}/a/gitz.sh" "${WORK}/gitz.sh.saved"
-sed -i.bak 's/"\.env::\.env\.enc"/".env"/' "${WORK}/a/gitz.sh" && rm "${WORK}/a/gitz.sh.bak"
-
-COMMAND='cd "${WORK}/a" && gitz encrypt 2>&1 | has "gitz error: gitz.sh: line" "GITZ_ENV: >.env< is not a pair: \"plain file::encrypted file\", e.g. \".env::.env.enc\""; gitz status 2>&1 | has "FAIL gitz.sh: line"; echo "new" > probe.txt; git add probe.txt 2>&1 | has "is not a pair"'
-EXPECTED_STDOUT="gitz error: gitz.sh: line
-GITZ_ENV: >.env< is not a pair: \"plain file::encrypted file\", e.g. \".env::.env.enc\"
-FAIL gitz.sh: line
-is not a pair"
+COMMAND='cd "${WORK}/a" && gitz status 2>&1 | has "FAIL gitz.sh: line" "pairs \"plain file::encrypted file\" are gone: list the file itself"; echo "new" > probe.txt; git add probe.txt 2>&1 | has "are gone: list the file itself"'
+EXPECTED_STDOUT="FAIL gitz.sh: line
+pairs \"plain file::encrypted file\" are gone: list the file itself
+are gone: list the file itself"
 EXPECTED_STDERR=""
 EXPECTED_CODE="128"
-test "an element which is not a pair: gitz.sh is broken, said by every command, and git is stopped like with a broken GITZ_LIST"
+test "a pair of the first version of GITZ_ENV: gitz.sh is broken, the message says what to write instead, and git is stopped like with a broken GITZ_LIST"
 
 cp "${WORK}/gitz.sh.saved" "${WORK}/a/gitz.sh"
 
-# ---------- the plain file in git ----------
-
-COMMAND='cd "${WORK}/a" && git add .env && gitz encrypt .env; git rm -q --cached .env && gitz encrypt .env'
-EXPECTED_STDOUT="not changed: .env -> .env.enc
-warning: .env is tracked by git PLAIN, with its secrets: only .env.enc is meant to be committed
-  take it out of git and ignore it: git rm --cached \".env\" && echo \"/.env\" >> .gitignore
-not changed: .env -> .env.enc"
+COMMAND='cd "${WORK}/a" && gitz add .env 2>&1 | has "is on GITZ_LIST and in GITZ_ENV of gitz.sh: a file is encrypted either as a whole (GITZ_LIST) or by its values (GITZ_ENV)" "nothing was added"; grep -c "\"\.env\"" gitz.sh'
+EXPECTED_STDOUT="is on GITZ_LIST and in GITZ_ENV of gitz.sh: a file is encrypted either as a whole (GITZ_LIST) or by its values (GITZ_ENV)
+nothing was added
+1"
 EXPECTED_STDERR=""
 EXPECTED_CODE="0"
-test "the plain file staged in git: a warning with the way out; no warning when git doesn't track it"
-
-# a plain file which is also on GITZ_LIST is stored encrypted as a whole: no warning
-COMMAND='cd "${WORK}/a" && gitz add .env > /dev/null && git add gitz.sh .env && kind a :.env && gitz encrypt .env && gitz decrypt .env'
-EXPECTED_STDOUT="lines
-not changed: .env -> .env.enc
-not changed: .env.enc -> .env"
-EXPECTED_STDERR=""
-EXPECTED_CODE="0"
-test "the plain file on GITZ_LIST too (git stores it encrypted as a whole): both work together, no warning"
+test "a file of GITZ_ENV can't be put on GITZ_LIST too: gitz add refuses and puts gitz.sh back"

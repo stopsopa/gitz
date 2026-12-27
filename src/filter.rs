@@ -14,6 +14,9 @@
  *     already encrypted content        passed as it is
  *     path on the list of gitz.sh      encrypted (the stored version is given to the library as
  *                                      "previous": only the edited lines change)
+ *     path in GITZ_ENV of gitz.sh      its VALUES are encrypted (envcrypt.rs): the variables
+ *                                      matched by the mask, and ## comments. The rest of the
+ *                                      file is stored as it is
  *     not on the list, but the stored  REFUSED: a file must not silently go from encrypted to
  *     version is encrypted             plain (line deleted from gitz.sh, file renamed).
  *                                      Only "gitz remove" allows it
@@ -21,6 +24,7 @@
  *
  *   smudge (checkout: git -> working directory)
  *     encrypted content                decrypted
+ *     path in GITZ_ENV of gitz.sh      its encrypted values are decrypted
  *     anything else                    passed as it is
  *
  * The key is needed only where something is really encrypted or decrypted. A file which is not
@@ -37,8 +41,9 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-use crate::config::{self, CONFIG};
+use crate::config::{self, EnvConfig, CONFIG};
 use crate::crypto::{self, KeyRef};
+use crate::envcrypt::{self, Mode};
 use crate::repo::{CatFile, Repo};
 use crate::util::run;
 
@@ -46,7 +51,11 @@ pub struct Engine {
     repo: Repo,
     // the list of gitz.sh, read once
     list: Option<Result<HashSet<String>, String>>,
+    // GITZ_ENV and GITZ_MASK of gitz.sh, read once
+    env: Option<Result<EnvConfig, String>>,
     key: Option<Result<KeyRef, String>>,
+    // the password of GITZ_ENV (a signature of the agent), asked once
+    password: Option<Result<String, String>>,
     allowed_plain: Option<HashSet<String>>,
     cat: Option<CatFile>,
 }
@@ -56,7 +65,9 @@ impl Engine {
         Engine {
             repo,
             list: None,
+            env: None,
             key: None,
+            password: None,
             allowed_plain: None,
             cat: None,
         }
@@ -81,6 +92,60 @@ impl Engine {
             self.list = Some(loaded.map(|list| list.into_iter().collect()));
         }
         self.list.as_ref().expect("just set").as_ref().map_err(|e| e.clone())
+    }
+
+    // GITZ_ENV and GITZ_MASK, from the same gitz.sh as the list (working directory, else staged)
+    fn env(&mut self) -> Result<EnvConfig, String> {
+        if self.env.is_none() {
+            let loaded = if self.repo.root.join(CONFIG).exists() {
+                config::load_env(&self.repo.root)
+            } else {
+                match self.blob(&format!(":{CONFIG}")) {
+                    Ok(Some(text)) => config::parse_env(&String::from_utf8_lossy(&text)).map_err(|e| format!("{CONFIG} (staged): {e}")),
+                    Ok(None) => Ok(EnvConfig::default()),
+                    Err(e) => Err(e),
+                }
+            };
+            self.env = Some(loaded);
+        }
+        self.env.clone().expect("just set")
+    }
+
+    fn password(&mut self) -> Result<String, String> {
+        self.password
+            .get_or_insert_with(|| crypto::env_password(&crypto::env_key()?))
+            .clone()
+    }
+
+    /**
+     * A file of GITZ_ENV on its way into git: the values matched by the mask are encrypted.
+     * Nothing to encrypt (already encrypted values, e.g. a clone before "gitz init", or no
+     * variable matched): passed as it is, and the key is not needed.
+     */
+    fn clean_env(&mut self, path: &str, input: &[u8], mask: &str) -> Result<Vec<u8>, String> {
+        let text = std::str::from_utf8(input)
+            .map_err(|_| format!(">{path}< is in GITZ_ENV of {CONFIG} but it is not a text file (UTF-8)"))?;
+        if envcrypt::plain_names(text, mask).map_err(|e| format!(">{path}<: {e}"))?.is_empty() {
+            return Ok(input.to_vec());
+        }
+        let password = self.password()?;
+        envcrypt::process(Mode::Encrypt, text, mask, &password)
+            .map(String::into_bytes)
+            .map_err(|e| format!(">{path}<: {e}"))
+    }
+
+    // A file of GITZ_ENV on its way out of git: its encrypted values are decrypted.
+    fn smudge_env(&mut self, path: &str, input: &[u8], mask: &str) -> Result<Vec<u8>, String> {
+        let Ok(text) = std::str::from_utf8(input) else {
+            return Ok(input.to_vec());
+        };
+        if !envcrypt::has_encrypted(text) {
+            return Ok(input.to_vec());
+        }
+        let password = self.password()?;
+        envcrypt::process(Mode::Decrypt, text, mask, &password)
+            .map(String::into_bytes)
+            .map_err(|e| format!(">{path}<: {e}"))
     }
 
     fn blob(&mut self, object: &str) -> Result<Option<Vec<u8>>, String> {
@@ -126,6 +191,10 @@ impl Engine {
         }
         // a broken gitz.sh stops everything
         let listed = self.list()?.contains(path);
+        let env = self.env()?;
+        if env.files.iter().any(|file| file == path) {
+            return self.clean_env(path, input, &env.mask);
+        }
         // e.g. a clone before "gitz init": the working directory has the stored (encrypted) file
         if crypto::is_encrypted(input) {
             return Ok(input.to_vec());
@@ -156,10 +225,15 @@ impl Engine {
                     .map(|list| list.into_iter().collect())
                     .map_err(|e| format!("{CONFIG}: {e}")),
             );
+            self.env = Some(config::parse_env(&String::from_utf8_lossy(input)).map_err(|e| format!("{CONFIG}: {e}")));
             return Ok(input.to_vec());
         }
         // a broken gitz.sh stops everything
         self.list()?;
+        let env = self.env()?;
+        if env.files.iter().any(|file| file == path) {
+            return self.smudge_env(path, input, &env.mask);
+        }
         if !crypto::is_encrypted(input) {
             return Ok(input.to_vec());
         }
@@ -364,6 +438,11 @@ pub fn process() -> Result<i32, String> {
  * there is nothing left to do here. What makes the diff readable is the attribute "diff=gitz"
  * itself: without a textconv git compares the stored (encrypted) versions.
  * A file which is still encrypted (no filter in this clone) is decrypted here.
+ *
+ * A file of GITZ_ENV: git gives its stored version as it is, with encrypted values, and for a
+ * diff of the working directory it runs the clean filter on the working file first. So both
+ * sides arrive with encrypted values and are decrypted here. Only the content is given, no
+ * path: every "securenv:" value in it is decrypted, the mask is not needed for that.
  */
 pub fn textconv(args: &[String]) -> Result<i32, String> {
     let [file] = args else {
@@ -371,7 +450,19 @@ pub fn textconv(args: &[String]) -> Result<i32, String> {
     };
     let content = fs::read(file).map_err(|e| format!("can't read >{file}<: {e}"))?;
     if !crypto::is_encrypted(&content) {
-        write_stdout(&content)?;
+        let values = std::str::from_utf8(&content).ok().filter(|text| envcrypt::has_encrypted(text));
+        let Some(text) = values else {
+            write_stdout(&content)?;
+            return Ok(0);
+        };
+        match crypto::env_key().and_then(|key| crypto::env_password(&key)).and_then(|password| envcrypt::decrypt_all(text, &password)) {
+            Ok(plain) => write_stdout(plain.as_bytes())?,
+            // a diff is only looked at: the encrypted values are shown instead of failing the command
+            Err(e) => {
+                eprintln!("gitz: a file is shown with encrypted values, they can't be decrypted: {e}");
+                write_stdout(&content)?;
+            }
+        }
         return Ok(0);
     }
     match crypto::env_key().and_then(|key| crypto::decrypt(&content, &key)) {

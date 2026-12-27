@@ -35,5 +35,6 @@ GITZ_LIST=(
 #     above do the same by hand
 
 GITZ_ENV=(
+    ".env::.env.enc"
 )
 # comment 2

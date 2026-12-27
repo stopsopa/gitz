@@ -39,11 +39,9 @@
 # 013   the env file .git/.env of a repository wins over the shell; gitz --env
 # 014   the env file .env (when there is no .git/.env; not when git tracks it)
 # 015   symbolic links in gitz add: skipped, and said
-# 016   GITZ_ENV: gitz encrypt / gitz decrypt, env files with encrypted values; the mask,
-#       GITZ_MASK, files as arguments, the key, a broken GITZ_ENV
-# 017   GITZ_ENV in a team: a second clone, an edit through git, gitz status, gitz rekey
-# 018   GITZ_ENV is automatic: git commit encrypts, git pull / checkout decrypt, changes of
-#       the plain file which are in no commit are never overwritten
+# 016   GITZ_ENV: env files stored in git with encrypted values, through the filter: git add,
+#       git diff, checkout, the mask, GITZ_MASK, the key, the guards, a broken GITZ_ENV
+# 017   GITZ_ENV in a team: clone, pull, merge, gitz status, gitz rekey, gitz verify
 #
 
 REVERSE="$(printf '\033[7m')"
@@ -128,9 +126,6 @@ echo "${REVERSE}tests/016/test.sh${RESET}"
 
 echo "${REVERSE}tests/017/test.sh${RESET}"
 /bin/bash "${_DIR}/017/test.sh"
-
-echo "${REVERSE}tests/018/test.sh${RESET}"
-/bin/bash "${_DIR}/018/test.sh"
 
 cat <<EEE
 

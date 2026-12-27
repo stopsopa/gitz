@@ -263,6 +263,9 @@ impl Repo {
      *                                    reads gitz.sh itself: nothing here can get out of date
      *                                    in a way which stores a listed file plain
      *   /<path> diff=gitz merge=gitz     for each listed file: readable diff, merge of plain text
+     *   /<path> diff=gitz                for each file of GITZ_ENV: readable diff. No merge
+     *                                    driver: git merges the stored versions line by line,
+     *                                    and a value which did not change is the same line
      *
      * Everything outside the block stays as it is. Ok(true): the file was changed.
      */
@@ -299,6 +302,10 @@ impl Repo {
         new.push('\n');
         for path in list {
             new.push_str(&format!("{} diff=gitz merge=gitz\n", attribute_pattern(path)));
+        }
+        // GITZ_ENV of the same gitz.sh (a broken one: said by everything else, no lines here)
+        for path in crate::config::load_env(&self.root).map(|env| env.files).unwrap_or_default() {
+            new.push_str(&format!("{} diff=gitz\n", attribute_pattern(&path)));
         }
         new.push_str(BLOCK_END);
         new.push('\n');

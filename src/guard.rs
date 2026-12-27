@@ -9,6 +9,10 @@
  * "Listed" always means: on the list of the gitz.sh of THAT commit (or of the index), not of
  * the working directory. Whether a file is encrypted is read from its content, no key is
  * needed: "gitz verify" works in CI.
+ *
+ * The files of GITZ_ENV are checked the same way and at the same places: every variable
+ * matched by the mask has to be stored with an encrypted value ("securenv:..."), also read
+ * from the content without a key.
  */
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
@@ -31,6 +35,10 @@ pub struct Report {
     // listed, but not in the snapshot
     pub missing: Vec<String>,
     pub listed: Vec<String>,
+    // the files of GITZ_ENV which are in the snapshot
+    pub env: Vec<String>,
+    // (path, what is wrong with its stored version): values stored plain, or it can't be read
+    pub env_plain: Vec<(String, String)>,
 }
 
 pub struct Checker<'a> {
@@ -85,6 +93,30 @@ impl<'a> Checker<'a> {
                 },
             }
         }
+        // GITZ_ENV of the same gitz.sh: every value matched by the mask has to be encrypted
+        let env = match config::parse_env(&String::from_utf8_lossy(&text)) {
+            Ok(env) => env,
+            Err(e) => {
+                report.broken = Some(format!("{CONFIG}: {e}"));
+                return Ok(report);
+            }
+        };
+        for path in env.files {
+            let Some(id) = files.get(&path) else { continue };
+            let content = self.cat.blob(id)?.unwrap_or_default();
+            let wrong = match std::str::from_utf8(&content) {
+                Ok(text) => match crate::envcrypt::plain_names(text, &env.mask) {
+                    Ok(names) if names.is_empty() => None,
+                    Ok(names) => Some(format!("these values are stored PLAIN: {}", join(&names))),
+                    Err(e) => Some(format!("it can't be checked: {e}")),
+                },
+                Err(_) => Some("it is not a text file".to_string()),
+            };
+            if let Some(wrong) = wrong {
+                report.env_plain.push((path.clone(), wrong));
+            }
+            report.env.push(path);
+        }
         Ok(report)
     }
 
@@ -115,6 +147,9 @@ fn complaints(what: &str, report: &Report) -> Vec<String> {
     }
     for path in &report.plain {
         lines.push(format!("{what}: >{path}< is on the list of {CONFIG} but it is stored PLAIN"));
+    }
+    for (path, wrong) in &report.env_plain {
+        lines.push(format!("{what}: >{path}< is in GITZ_ENV of {CONFIG} but {wrong}"));
     }
     lines
 }
@@ -175,31 +210,9 @@ fn key_problem() -> Option<String> {
 }
 
 fn pre_commit(repo: &Repo) -> Result<i32, String> {
-    // GITZ_ENV first: the encrypted files of the pairs are brought up to date and staged, so
-    // everything below already looks at the commit as it will be
-    match crate::envcmd::hook_encrypt(repo) {
-        Ok(lines) => {
-            for (fine, line) in lines {
-                if fine {
-                    eprintln!("{}", green(&format!("gitz: {line}")));
-                } else {
-                    eprintln!("{}", yellow(&format!("gitz note: {line}")));
-                }
-            }
-        }
-        Err(e) => {
-            eprintln!("{}", red(&format!("gitz pre-commit: GITZ_ENV: {e}")));
-            eprintln!(
-                "{}",
-                red("gitz pre-commit: the commit is stopped: the encrypted file of a pair of GITZ_ENV could not be brought up to date\n  (to commit without it, the encrypted file stays as it is: git commit --no-verify)")
-            );
-            return Ok(1);
-        }
-    }
-
     let mut checker = Checker::new(repo)?;
     let report = checker.index()?;
-    if report.broken.is_none() && report.listed.is_empty() {
+    if report.broken.is_none() && report.listed.is_empty() && report.env.is_empty() {
         return Ok(0);
     }
 
@@ -230,11 +243,19 @@ fn pre_commit(repo: &Repo) -> Result<i32, String> {
         for line in &bad {
             eprintln!("{}", red(&format!("gitz pre-commit: {line}")));
         }
-        if !report.plain.is_empty() {
+        if !report.plain.is_empty() || !report.env_plain.is_empty() {
             eprintln!("{HOW_TO_FIX}");
         }
         eprintln!("{}", red("gitz pre-commit: the commit is stopped"));
         return Ok(1);
+    }
+
+    // Readable diffs for the lists as they are now: gitz.sh is often edited by hand, and until
+    // the attributes follow it "git diff" of a new file of a list shows it as it is stored.
+    // Only here, after the checks: a clone whose attributes are gone has to be stopped above,
+    // not quietly repaired
+    if let Ok(Some(list)) = config::load(&repo.root) {
+        let _ = repo.write_attributes(&list);
     }
 
     let going: Vec<String> = report
@@ -245,6 +266,10 @@ fn pre_commit(repo: &Repo) -> Result<i32, String> {
         .collect();
     if !going.is_empty() {
         eprintln!("{}", green(&format!("gitz: committed encrypted: {}", join(&going))));
+    }
+    let values: Vec<String> = report.env.iter().filter(|path| staged.contains(*path)).cloned().collect();
+    if !values.is_empty() {
+        eprintln!("{}", green(&format!("gitz: committed with encrypted values: {}", join(&values))));
     }
 
     // staged symbolic links: "<mode> <id> <stage>\t<path>", the mode of a link is 120000
@@ -368,15 +393,8 @@ fn after(repo: &Repo, from: Option<String>) -> Result<i32, String> {
     if let Err(e) = repo.write_attributes(&list) {
         eprintln!("{}", yellow(&format!("gitz warning: {e}")));
     }
-    // GITZ_ENV: the plain files of the pairs follow the encrypted ones which came
-    for (fine, line) in crate::envcmd::hook_decrypt(repo, from.as_deref().filter(|from| *from != ZERO)) {
-        if fine {
-            eprintln!("{}", green(&format!("gitz: {line}")));
-        } else {
-            eprintln!("{}", yellow(&format!("gitz warning: {line}")));
-        }
-    }
-    if list.is_empty() {
+    let env_files = config::load_env(&repo.root).map(|env| env.files).unwrap_or_default();
+    if list.is_empty() && env_files.is_empty() {
         return Ok(0);
     }
 
@@ -385,7 +403,7 @@ fn after(repo: &Repo, from: Option<String>) -> Result<i32, String> {
         for line in complaints("the commit which is checked out", &report) {
             eprintln!("{}", red(&format!("gitz: {line}")));
         }
-        if !report.plain.is_empty() {
+        if !report.plain.is_empty() || !report.env_plain.is_empty() {
             eprintln!(
                 "{}",
                 red("gitz: A LISTED FILE CAME PLAIN: somebody committed it without gitz (a clone without \"gitz init\"?). Treat what is in it as leaked.")
@@ -395,7 +413,7 @@ fn after(repo: &Repo, from: Option<String>) -> Result<i32, String> {
     }
 
     if let Some(from) = from.filter(|from| from != ZERO) {
-        let listed: HashSet<&String> = list.iter().collect();
+        let listed: HashSet<&String> = list.iter().chain(&env_files).collect();
         let changed: Vec<String> = repo
             .names(&["diff", "--name-only", "-z", &from, "HEAD"])
             .unwrap_or_default()

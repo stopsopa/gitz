@@ -175,12 +175,18 @@ pub fn init(args: &[String]) -> Result<i32, String> {
         }
     }
 
-    // GITZ_ENV: in a new clone the plain files of the pairs are not there yet
-    for (fine, line) in crate::envcmd::hook_decrypt(&repo, None) {
-        if fine {
-            println!("{}", green_out(&line));
-        } else {
-            println!("{}", yellow_out(&format!("warning: {line}")));
+    // GITZ_ENV: in a clone made before "gitz init" these files have encrypted values
+    match crate::envcmd::decrypt_working(&repo) {
+        Ok(paths) if !paths.is_empty() => println!("{}", green_out(&format!("decrypted (the values): {}", join(&paths)))),
+        Ok(_) => {}
+        Err(e) => {
+            println!(
+                "{}",
+                yellow_out(&format!(
+                    "the files of GITZ_ENV stay with encrypted values in the working directory: {e}\n  then run again: gitz init"
+                ))
+            );
+            return Ok(1);
         }
     }
 
@@ -268,7 +274,7 @@ fn skipped_link(repo: &Repo, path: &str) -> bool {
 }
 
 // git add of the paths, also when git thinks they did not change (they go through the filter again)
-fn restage(repo: &Repo, paths: &[String]) -> Result<(), String> {
+pub fn restage(repo: &Repo, paths: &[String]) -> Result<(), String> {
     let mut stdin = Vec::new();
     for path in paths {
         stdin.extend_from_slice(path.as_bytes());
@@ -736,8 +742,8 @@ pub fn status(args: &[String]) -> Result<i32, String> {
 
     fine = connection(&repo, &list) && fine;
 
-    // the pairs of GITZ_ENV: said, never a reason for exit code 1
-    crate::envcmd::status(&repo, key.as_ref());
+    // the files of GITZ_ENV, on the same four levels as the listed files below
+    fine = crate::envcmd::status(&repo) && fine;
 
     if list.is_empty() {
         return Ok(if fine { 0 } else { 1 });
@@ -814,9 +820,8 @@ pub fn rekey(args: &[String]) -> Result<i32, String> {
     crypto::check_agent(&new)?;
 
     let list = config::load(&repo.root)?.unwrap_or_default();
-    // GITZ_ENV: the files with encrypted values, opened with the old key and encrypted with the new one
-    let env = crate::envcmd::rekey_prepare(&repo, &old, &new)?;
-    if list.is_empty() && env.prepared.is_empty() && env.skipped.is_empty() {
+    let env_files = config::load_env(&repo.root)?.files;
+    if list.is_empty() && env_files.is_empty() {
         return Err(format!("nothing is listed in {CONFIG}"));
     }
 
@@ -852,6 +857,11 @@ pub fn rekey(args: &[String]) -> Result<i32, String> {
     }
     drop(checker);
 
+    // GITZ_ENV: the stored values, opened with the old key and encrypted with the new one
+    let (env_prepared, env_skipped) = crate::envcmd::rekey(&repo, &old, &new, &entries)?;
+    prepared.extend(env_prepared);
+    skipped.extend(env_skipped);
+
     let mut seen = HashSet::new();
     for (path, mode, content) in &prepared {
         let id = String::from_utf8_lossy(&repo.git_stdin(&["hash-object", "-w", "--stdin"], content)?).trim().to_string();
@@ -859,13 +869,10 @@ pub fn rekey(args: &[String]) -> Result<i32, String> {
         seen.insert(path.clone());
         println!("{}", green_out(&format!("rekeyed, staged: {path}")));
     }
-    for line in crate::envcmd::rekey_write(&repo, &env)? {
-        println!("{}", green_out(&line));
-    }
-    for line in skipped.iter().chain(&env.skipped) {
+    for line in &skipped {
         println!("skipped: {line}");
     }
-    if prepared.is_empty() && env.prepared.is_empty() {
+    if prepared.is_empty() {
         println!("nothing to rekey");
         return Ok(0);
     }
@@ -877,11 +884,7 @@ pub fn rekey(args: &[String]) -> Result<i32, String> {
         println!("--rewrap-only: only the key lines changed. Whoever had the old key still has the data key of these files.");
     }
     println!();
-    if env.prepared.is_empty() {
-        println!("The staged versions are for the new key now, the working directory was not touched.");
-    } else {
-        println!("The staged versions are for the new key now. In the working directory only the encrypted files of GITZ_ENV were written again (the plain files were not touched).");
-    }
+    println!("The staged versions are for the new key now, the working directory was not touched.");
     println!("Next, in this order (git can't read the staged files with the old key any more):");
     println!("    export {ENV_KEY}=\"{value}\"       (and in the startup file of your shell)");
     println!("    git commit -m \"gitz rekey\"");

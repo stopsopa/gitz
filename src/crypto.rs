@@ -319,7 +319,7 @@ const ENV_NAMESPACE: &[u8] = b"gitz-env-v1@stopsopa";
 const ENV_MESSAGE: &[u8] = b"gitz env password";
 
 /**
- * The password of GITZ_ENV (gitz encrypt, gitz decrypt): made from the key of the ssh-agent the
+ * The password of GITZ_ENV (the values of the files of that list): made from the key of the ssh-agent the
  * same way the encryption of the files of GITZ_LIST gets its key, a signature of the agent put
  * through HKDF. Nothing is stored and nothing is asked: whoever has the key in the agent has
  * the password, in every clone the same one.

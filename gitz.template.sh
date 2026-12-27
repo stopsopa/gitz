@@ -19,20 +19,17 @@
 GITZ_LIST=(
 )
 
-# GITZ_ENV: env files which are committed with only their VALUES encrypted (the names of the
-# variables, the comments and the layout stay readable). Pairs "plain file::encrypted file":
+# GITZ_ENV: env files stored in git with only their VALUES encrypted (the names of the variables,
+# the comments and the layout stay readable). The files themselves, like in GITZ_LIST:
 #
-#   gitz encrypt [<file>...]            plain file -> encrypted file
-#   gitz decrypt [<file>...]            encrypted file -> plain file
-#   gitz --help                         an example of a pair, and everything else about it
-#
-#   - the plain file stays on this machine (ignored by git), the encrypted one is committed
-#   - which variables are encrypted: those whose name matches the mask, a regular expression
-#     which is the value of a variable of that env file, e.g. a line ENCODEMASK="/^SECRET_/"
+#   - committed like any other file (not ignored by git), plain in the working directory
+#   - encrypted and decrypted by git itself, the same way as the files of GITZ_LIST: git add
+#     encrypts the values, checkout / pull decrypt them. Nothing to run, no second file
+#   - which values: those of the variables whose name matches the mask, a regular expression
+#     which is the value of a variable of that same file (a line ENCODEMASK="/^SECRET_/"),
+#     and every comment line which starts with two hashes
 #   - GITZ_MASK="ENCODEMASK": the name of that variable (optional, ENCODEMASK is the default)
-#   - automatic: git commit encrypts a plain file which changed (the encrypted file goes into
-#     that commit), git pull / checkout decrypt an encrypted file which changed. The two commands
-#     above do the same by hand
+#   - a file is on one of the two lists, never on both. More: gitz --help
 
 GITZ_ENV=(
 )

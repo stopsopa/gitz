@@ -25,15 +25,14 @@
  * Optional, read the same way (never executed), anywhere outside of GITZ_LIST:
  *
  *   GITZ_ENV=(
- *       ".env::.env.enc"
- *       "config/prod.env::config/prod.env.enc"
+ *       ".env"
+ *       "config/prod.env"
  *   )
  *   GITZ_MASK="ENCODEMASK"
  *
- *   - GITZ_ENV: pairs "plain file::encrypted file" for "gitz encrypt" / "gitz decrypt"
- *     (envcrypt.rs): the left file stays on this machine, the right one has the same
- *     content with the values encrypted and is what gets committed. The same rules for an
- *     element as in GITZ_LIST, both paths relative to the root of the repository
+ *   - GITZ_ENV: env files which are stored in git with only their VALUES encrypted (envcrypt.rs),
+ *     by the same filter as the files of GITZ_LIST. The same rules for an element as in
+ *     GITZ_LIST. A file is on one of the two lists, never on both
  *   - GITZ_MASK: the name of the variable of the env file which holds the mask (which
  *     variables are encrypted). No such line: ENCODEMASK
  */
@@ -45,29 +44,18 @@ pub const CONFIG: &str = "gitz.sh";
 const LIST: &str = "GITZ_LIST";
 const ENV: &str = "GITZ_ENV";
 const MASK: &str = "GITZ_MASK";
-// between the two files of an element of GITZ_ENV
-const PAIR: &str = "::";
-
-// one element of GITZ_ENV
-#[derive(Clone, Debug, PartialEq)]
-pub struct EnvPair {
-    // the file with plain values: stays in the working directory
-    pub plain: String,
-    // the same file with the values encrypted: the one which is committed
-    pub encrypted: String,
-}
-
 // GITZ_ENV and GITZ_MASK of gitz.sh
 #[derive(Clone, Debug, PartialEq)]
 pub struct EnvConfig {
-    pub pairs: Vec<EnvPair>,
+    // the files stored with encrypted values
+    pub files: Vec<String>,
     // the name of the variable which holds the mask
     pub mask: String,
 }
 
 impl Default for EnvConfig {
     fn default() -> Self {
-        EnvConfig { pairs: Vec::new(), mask: crate::envcrypt::DEFAULT_MASK.to_string() }
+        EnvConfig { files: Vec::new(), mask: crate::envcrypt::DEFAULT_MASK.to_string() }
     }
 }
 
@@ -274,38 +262,42 @@ fn mask(lines: &[&str]) -> Result<String, String> {
     Ok(found.unwrap_or_else(|| crate::envcrypt::DEFAULT_MASK.to_string()))
 }
 
-// content of gitz.sh -> GITZ_ENV and GITZ_MASK (a file without them: no pairs, ENCODEMASK)
+// content of gitz.sh -> GITZ_ENV and GITZ_MASK (a file without them: no files, ENCODEMASK)
 pub fn parse_env(text: &str) -> Result<EnvConfig, String> {
     let lines: Vec<&str> = text.lines().collect();
     let mask = mask(&lines)?;
-    let mut pairs: Vec<EnvPair> = Vec::new();
+    let mut files: Vec<String> = Vec::new();
     let Some((open, close)) = named_block(&lines, ENV)? else {
-        return Ok(EnvConfig { pairs, mask });
+        return Ok(EnvConfig { files, mask });
     };
-    // a file is in one pair only, on one side only
+    // a file is encrypted either as a whole (GITZ_LIST) or by its values (GITZ_ENV)
+    let whole: HashSet<String> = parse(text).unwrap_or_default().into_iter().collect();
     let mut seen = HashSet::new();
     for i in open + 1..close {
         let at = |e: String| format!("line {}: {ENV}: {e}", i + 1);
-        let Some(text) = element(lines[i]).map_err(at)? else {
+        let Some(path) = element(lines[i]).map_err(at)? else {
             continue;
         };
-        let (plain, encrypted) = text.split_once(PAIR).ok_or_else(|| {
-            at(format!(">{text}< is not a pair: \"plain file{PAIR}encrypted file\", e.g. \".env{PAIR}.env.enc\""))
-        })?;
-        valid(plain).map_err(at)?;
-        valid(encrypted).map_err(at)?;
-        for path in [plain, encrypted] {
-            if !seen.insert(path.to_string()) {
-                return Err(at(format!(">{path}< is used twice: a file can be in one pair only, on one side")));
-            }
+        // the first version of GITZ_ENV had pairs "plain file::encrypted file"
+        if path.contains("::") {
+            return Err(at(format!(
+                ">{path}<: pairs \"plain file::encrypted file\" are gone: list the file itself (\".env\"). It is committed like any other file and git stores it with encrypted values, there is no second file"
+            )));
         }
-        pairs.push(EnvPair { plain: plain.to_string(), encrypted: encrypted.to_string() });
+        valid(&path).map_err(at)?;
+        if !seen.insert(path.clone()) {
+            return Err(at(format!(">{path}< is listed twice")));
+        }
+        if whole.contains(&path) {
+            return Err(at(crate::envcmd::listed_twice(&path)));
+        }
+        files.push(path);
     }
-    Ok(EnvConfig { pairs, mask })
+    Ok(EnvConfig { files, mask })
 }
 
 /**
- * GITZ_ENV and GITZ_MASK of the gitz.sh of the working directory. No gitz.sh: no pairs.
+ * GITZ_ENV and GITZ_MASK of the gitz.sh of the working directory. No gitz.sh: no files.
  */
 pub fn load_env(root: &Path) -> Result<EnvConfig, String> {
     let file = root.join(CONFIG);
@@ -425,27 +417,21 @@ mod tests {
     }
 
     #[test]
-    fn env_pairs_and_mask() {
+    fn env_files_and_mask() {
         // a file without them
-        assert_eq!(parse_env(TEXT).unwrap(), EnvConfig { pairs: vec![], mask: "ENCODEMASK".to_string() });
+        assert_eq!(parse_env(TEXT).unwrap(), EnvConfig { files: vec![], mask: "ENCODEMASK".to_string() });
 
-        let text = format!("{TEXT}\n# GITZ_ENV=( in a comment\nGITZ_ENV=(\n    \".env::.env.enc\"   # after\n    # between\n    'conf/a b.env::conf/a b.env.enc'\n)\nGITZ_MASK=\"MY_MASK\" # after\n");
+        let text = format!("{TEXT}\n# GITZ_ENV=( in a comment\nGITZ_ENV=(\n    \"prod.env\"   # after\n    # between\n    'conf/a b.env'\n)\nGITZ_MASK=\"MY_MASK\" # after\n");
         let env = parse_env(&text).unwrap();
         assert_eq!(env.mask, "MY_MASK");
-        assert_eq!(
-            env.pairs,
-            vec![
-                EnvPair { plain: ".env".to_string(), encrypted: ".env.enc".to_string() },
-                EnvPair { plain: "conf/a b.env".to_string(), encrypted: "conf/a b.env.enc".to_string() },
-            ]
-        );
+        assert_eq!(env.files, vec!["prod.env", "conf/a b.env"]);
         // GITZ_LIST is read as before, and add / remove touch only GITZ_LIST
         assert_eq!(parse(&text).unwrap().len(), 5);
         let added = add(&text, &["new".to_string()]).unwrap();
         assert_eq!(parse_env(&added).unwrap(), env);
         assert_eq!(parse_env(&remove(&added, &[".env".to_string()]).unwrap()).unwrap(), env);
 
-        assert_eq!(parse_env("GITZ_LIST=(\n)\nGITZ_ENV=(\n)\nGITZ_MASK=M\n").unwrap(), EnvConfig { pairs: vec![], mask: "M".to_string() });
+        assert_eq!(parse_env("GITZ_LIST=(\n)\nGITZ_ENV=(\n)\nGITZ_MASK=M\n").unwrap(), EnvConfig { files: vec![], mask: "M".to_string() });
         // the name inside of a path of GITZ_LIST is not a second definition
         assert!(parse_env("GITZ_LIST=(\n\"docs/GITZ_ENV.md\"\nGITZ_ENV.md\n)\nGITZ_ENV=(\n)\n").is_ok());
     }
@@ -453,20 +439,17 @@ mod tests {
     #[test]
     fn env_refuses() {
         for (text, part) in [
-            ("GITZ_ENV=(\n\".env\"\n)\n", "is not a pair"),
-            ("GITZ_ENV=(\n\".env::\"\n)\n", "an empty path"),
-            ("GITZ_ENV=(\n\"::.env.enc\"\n)\n", "an empty path"),
-            ("GITZ_ENV=(\n\".env::.env\"\n)\n", "used twice"),
-            ("GITZ_ENV=(\n\"a::b\"\n\"c::b\"\n)\n", "used twice"),
-            ("GITZ_ENV=(\n\"a::b\"\n\"b::c\"\n)\n", "used twice"),
-            ("GITZ_ENV=(\n\"../a::b\"\n)\n", "must not contain"),
-            ("GITZ_ENV=(\n\"a::/abs\"\n)\n", "relative"),
-            ("GITZ_ENV=(\n\"a::gitz.sh\"\n)\n", "itself"),
-            ("GITZ_ENV=(\n\"$A::b\"\n)\n", "not supported"),
-            ("GITZ_ENV=(\n\"a::b\"\n", "not closed"),
-            ("GITZ_ENV=( \"a::b\" )\n", "nothing can follow"),
+            ("GITZ_ENV=(\n\".env::.env.enc\"\n)\n", "pairs \"plain file::encrypted file\" are gone"),
+            ("GITZ_ENV=(\n\"a\"\n\"a\"\n)\n", "listed twice"),
+            ("GITZ_LIST=(\n\"a\"\n)\nGITZ_ENV=(\n\"a\"\n)\n", "either as a whole"),
+            ("GITZ_ENV=(\n\"../a\"\n)\n", "must not contain"),
+            ("GITZ_ENV=(\n\"/abs\"\n)\n", "relative"),
+            ("GITZ_ENV=(\n\"gitz.sh\"\n)\n", "itself"),
+            ("GITZ_ENV=(\n\"$A\"\n)\n", "not supported"),
+            ("GITZ_ENV=(\n\"a\"\n", "not closed"),
+            ("GITZ_ENV=( \"a\" )\n", "nothing can follow"),
             ("GITZ_ENV=(\n)\nGITZ_ENV=(\n)\n", "the second GITZ_ENV=("),
-            ("GITZ_ENV=(\n)\nGITZ_ENV+=(\"a::b\")\n", "only once"),
+            ("GITZ_ENV=(\n)\nGITZ_ENV+=(\"a\")\n", "only once"),
             ("GITZ_MASK=A\nGITZ_MASK=B\n", "only once"),
             ("GITZ_MASK=\"A B\"\n", "not the name of a variable"),
             ("GITZ_MASK=\"1A\"\n", "not the name of a variable"),
