@@ -50,12 +50,12 @@ this is the key you use yourself, or the repository is `gitz rekey`ed to a key m
 # one stage for each architecture, docker picks one by TARGETARCH (amd64 | arm64)
 FROM scratch AS gitz-amd64
 ADD --checksum=sha256:ae44bb6eb74911a3beed3eb6f2894b050c869753e35497196b4cc2fa84415d2f --chmod=755 \
-    https://github.com/stopsopa/gitz/releases/download/v0.3.1/gitz-linux-x64 \
+    https://github.com/stopsopaorg/gitz/releases/download/v0.3.1/gitz-linux-x64 \
     /gitz
 
 FROM scratch AS gitz-arm64
 ADD --checksum=sha256:c79c517eac7405956c52cd0c3b9f833f8a763182af4ffd3a6ae2745a1d5b89e7 --chmod=755 \
-    https://github.com/stopsopa/gitz/releases/download/v0.3.1/gitz-linux-arm64 \
+    https://github.com/stopsopaorg/gitz/releases/download/v0.3.1/gitz-linux-arm64 \
     /gitz
 
 FROM gitz-${TARGETARCH} AS gitz
@@ -88,7 +88,7 @@ CMD ["/bin/bash"]
 - **The image has to have glibc 2.39 or newer**: debian 13, ubuntu 24.04. In debian 12 the
   binary of `v0.3.1` doesn't start (`version GLIBC_2.39 not found`). Not alpine (musl).
 - The version of gitz is in the url and the hash belongs to that one file: change both
-  together. Both are on the page of the [release](https://github.com/stopsopa/gitz/releases).
+  together. Both are on the page of the [release](https://github.com/stopsopaorg/gitz/releases).
 - `/usr/local/bin` is in `PATH`: git starts gitz by its name (the filter, the hooks).
 - No key, no `ssh-add` and no `gitz init` in the Dockerfile: all of it happens when the
   container starts. A key or a decrypted file in a layer stays readable for everybody who has
@@ -98,7 +98,7 @@ CMD ["/bin/bash"]
 
 ```sh
 #
-# Entrypoint of an image which uses gitz (https://github.com/stopsopa/gitz).
+# Entrypoint of an image which uses gitz (https://github.com/stopsopaorg/gitz).
 #
 # Starts an ssh-agent inside of the container, loads the mounted private key into it and runs
 # "gitz init" in the working directory, which decrypts the files listed in gitz.sh. Then it

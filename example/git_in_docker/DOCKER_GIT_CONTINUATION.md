@@ -131,7 +131,7 @@ https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/g
   into the memory of the agent, which is gone when the command ends.
 - **Another version of gitz.** In the [Dockerfile](Dockerfile) the version is in the url and
   the hash belongs to that one file: change both together, from the page of the
-  [release](https://github.com/stopsopa/gitz/releases). The base image has to have glibc 2.39
+  [release](https://github.com/stopsopaorg/gitz/releases). The base image has to have glibc 2.39
   or newer (debian 13, ubuntu 24.04): the binary of `v0.3.1` doesn't start in debian 12.
 - **Another architecture** than the one of the machine:
   `docker build --platform linux/amd64 -t gitz-git .`

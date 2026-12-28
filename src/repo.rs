@@ -461,7 +461,7 @@ fn hook_script(name: &str) -> String {
     let without_gitz = if name.starts_with("pre-") { "exit 1" } else { "exit 0" };
     format!(
         r#"#!/bin/sh
-{HOOK_MARK}: installed by "gitz init" (https://github.com/stopsopa/gitz). Don't edit this file.
+{HOOK_MARK}: installed by "gitz init" (https://github.com/stopsopaorg/gitz). Don't edit this file.
 # A hook which was here before is kept as {name}.{CHAINED} and is called first.
 
 DIR="$(dirname "$0")"
@@ -477,7 +477,7 @@ if [ -x "${{DIR}}/{name}.{CHAINED}" ]; then
 fi
 
 if ! command -v gitz > /dev/null 2>&1; then
-  echo "gitz hook {name}: command >gitz< not found in PATH: this repository stores files encrypted with gitz (gitz.sh), install it: https://github.com/stopsopa/gitz" >&2
+  echo "gitz hook {name}: command >gitz< not found in PATH: this repository stores files encrypted with gitz (gitz.sh), install it: https://github.com/stopsopaorg/gitz" >&2
   {without_gitz}
 fi
 

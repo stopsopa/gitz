@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# gitz - https://github.com/stopsopa/gitz
+# gitz - https://github.com/stopsopaorg/gitz
 #
 # Files of this repository which are stored ENCRYPTED in git (in .git and on the remote).
 # In the working directory they stay plain.

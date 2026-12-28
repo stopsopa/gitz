@@ -81,7 +81,7 @@ jobs:
       # (the page of the release has both)
       - name: Install gitz
         run: |
-          curl -fL -o gitz https://github.com/stopsopa/gitz/releases/download/v0.3.1/gitz-linux-x64
+          curl -fL -o gitz https://github.com/stopsopaorg/gitz/releases/download/v0.3.1/gitz-linux-x64
           echo "ae44bb6eb74911a3beed3eb6f2894b050c869753e35497196b4cc2fa84415d2f  gitz" | sha256sum -c -
           sudo install -m 755 gitz /usr/local/bin/gitz
           rm gitz

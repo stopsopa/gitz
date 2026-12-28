@@ -84,7 +84,7 @@ release-please looks only at the first line (and at a `BREAKING CHANGE:` footer)
    and adds the output of `bash/release_notes.sh` (how to update, a block of commands for each platform:
    download + verify the checksum, the table of checksums) below the notes of the release.
 7. **Done.** The release page has the three binaries and `SHA256SUMS.txt`,
-   [releases/latest](https://github.com/stopsopa/gitz/releases/latest) points to it, `gitz --update` installs it.
+   [releases/latest](https://github.com/stopsopaorg/gitz/releases/latest) points to it, `gitz --update` installs it.
 
 A failing test in step 5 leaves a release without files: fix it on `main` and re-run the job, or release the fix
 as the next patch version. Until then (and for the few minutes between step 4 and step 7 of every release)
@@ -100,7 +100,7 @@ The changelog is not written by anybody, it is assembled:
 3. The rest is grouped by type into sections, each line gets the scope in bold and a link to its commit:
 
    ```md
-   ## [0.4.0](https://github.com/stopsopa/gitz/compare/v0.3.2...v0.4.0) (2026-12-27)
+   ## [0.4.0](https://github.com/stopsopaorg/gitz/compare/v0.3.2...v0.4.0) (2026-12-27)
 
    ### Features
 
@@ -151,7 +151,7 @@ and `Cargo.toml` differ.
   requests" - the failed run prints this instruction in its summary. From a terminal:
 
   ```sh
-  gh api -X PUT repos/stopsopa/gitz/actions/permissions/workflow \
+  gh api -X PUT repos/stopsopaorg/gitz/actions/permissions/workflow \
     -f default_workflow_permissions=read -F can_approve_pull_request_reviews=true
   ```
 
@@ -192,7 +192,7 @@ Check, once the release pull request exists (after the first `feat` / `fix` push
 
 ```sh
 # must print nothing
-gh api "repos/stopsopa/gitz/actions/runs?status=action_required" -q '.workflow_runs[] | [.name, .event, .head_branch] | @tsv'
+gh api "repos/stopsopaorg/gitz/actions/runs?status=action_required" -q '.workflow_runs[] | [.name, .event, .head_branch] | @tsv'
 ```
 
 ## Good to know

@@ -135,7 +135,7 @@ TMP="\$(mktemp -d)"
 cp bin/*/gitz "\${TMP}/gitz-local-build"
 (cd "\${TMP}" && shasum -a 256 gitz-* > SHA256SUMS.txt)
 
-/bin/bash bash/release_notes.sh "\${TAG}" stopsopa/gitz "\${TMP}"
+/bin/bash bash/release_notes.sh "\${TAG}" stopsopaorg/gitz "\${TMP}"
 
 rm -rf "\${TMP:?}"
 `,

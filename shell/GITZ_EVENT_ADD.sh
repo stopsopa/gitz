@@ -1,5 +1,5 @@
 #
-# An example of a command for GITZ_EVENT_ADD (https://github.com/stopsopa/gitz#gitz_event_add):
+# An example of a command for GITZ_EVENT_ADD (https://github.com/stopsopaorg/gitz#gitz_event_add):
 # the files which "gitz add" just put on its list are also written to the ignore files of
 # other tools (.prettierignore, ...), so that e.g. a formatter doesn't reformat a file which
 # is stored encrypted. Only the files with the extensions those tools care about.

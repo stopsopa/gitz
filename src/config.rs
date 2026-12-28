@@ -59,7 +59,7 @@ impl Default for EnvConfig {
     }
 }
 
-pub const TEMPLATE_URL: &str = "https://raw.githubusercontent.com/stopsopa/gitz/main/gitz.template.sh";
+pub const TEMPLATE_URL: &str = "https://raw.githubusercontent.com/stopsopaorg/gitz/main/gitz.template.sh";
 pub const ENV_TEMPLATE: &str = "GITZ_TEMPLATE";
 
 // one element of the list written in a line -> (the path, what is after it in the line)

@@ -27,7 +27,7 @@ jobs:
 
       - name: Install gitz
         run: |
-          curl -fL -o gitz https://github.com/stopsopa/gitz/releases/latest/download/gitz-linux-x64
+          curl -fL -o gitz https://github.com/stopsopaorg/gitz/releases/latest/download/gitz-linux-x64
           chmod 755 gitz
           ./gitz --version
 

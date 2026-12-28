@@ -3,8 +3,8 @@
 #   /bin/bash bash/release_notes.sh <tag> <owner/repository> [directory with release files]
 #
 # examples (from the root of the project):
-#   /bin/bash bash/release_notes.sh v0.1.0 stopsopa/gitz release-dist > release_notes.md
-#   /bin/bash bash/release_notes.sh v0.1.0 stopsopa/gitz       # without the table of checksums
+#   /bin/bash bash/release_notes.sh v0.1.0 stopsopaorg/gitz release-dist > release_notes.md
+#   /bin/bash bash/release_notes.sh v0.1.0 stopsopaorg/gitz       # without the table of checksums
 #
 # The part of the release page below the notes of release-please (the changes of the version,
 # the same text as the new section of CHANGELOG.md, are written by release-please):

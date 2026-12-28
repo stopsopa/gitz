@@ -58,7 +58,7 @@ Every step of this page can be tried by hand in a throwaway directory:
 
 ### Download and verify
 
-Go to [GitHub Releases](https://github.com/stopsopa/gitz/releases), open the release you want
+Go to [GitHub Releases](https://github.com/stopsopaorg/gitz/releases), open the release you want
 (the latest one normally) and run the block of your platform (`gitz-darwin-arm64`,
 `gitz-linux-x64`, `gitz-linux-arm64`). It creates a new temporary directory, `cd`s into it,
 downloads the binary there as `gitz` and verifies its checksum.
@@ -84,15 +84,15 @@ chmod 755 ~/.gitz/gitz
 git starts gitz by its name (the filter, the hooks), so it **has to be in PATH**. Run **one**
 of the two blocks: the first is for zsh (`~/.zshrc`), the second for bash (`~/.bashrc`). It is
 safe to run it again: when the lines are already there (the comment
-`# gitz - https://github.com/stopsopa/gitz` is what is looked for), nothing is added:
+`# gitz - https://github.com/stopsopaorg/gitz` is what is looked for), nothing is added:
 
 ```sh
-if grep -qF '# gitz - https://github.com/stopsopa/gitz' ~/.zshrc 2> /dev/null; then
+if grep -qF '# gitz - https://github.com/stopsopaorg/gitz' ~/.zshrc 2> /dev/null; then
   echo "already in ~/.zshrc, nothing added"
 else
   cat <<'EEE' >> ~/.zshrc
 
-# gitz - https://github.com/stopsopa/gitz
+# gitz - https://github.com/stopsopaorg/gitz
 export PATH="${HOME}/.gitz:${PATH}"
 EEE
   echo "added to ~/.zshrc"
@@ -100,12 +100,12 @@ fi
 ```
 
 ```sh
-if grep -qF '# gitz - https://github.com/stopsopa/gitz' ~/.bashrc 2> /dev/null; then
+if grep -qF '# gitz - https://github.com/stopsopaorg/gitz' ~/.bashrc 2> /dev/null; then
   echo "already in ~/.bashrc, nothing added"
 else
   cat <<'EEE' >> ~/.bashrc
 
-# gitz - https://github.com/stopsopa/gitz
+# gitz - https://github.com/stopsopaorg/gitz
 export PATH="${HOME}/.gitz:${PATH}"
 EEE
   echo "added to ~/.bashrc"
@@ -496,8 +496,8 @@ defined in this shell) and `used by gitz`, the values between `>` and `<`.
 | `SSH_AUTH_SOCK` | | the ssh-agent which has that key loaded |
 | `GITZ_EVENT_ADD` | | a command of yours which `gitz add` runs at its end. Not defined: nothing is run. See [GITZ_EVENT_ADD](#gitz_event_add) |
 | `GITZ_CHECK_RESTART` | `true` | `false`: `gitz status` doesn't check whether the key comes back after a restart |
-| `GITZ_TEMPLATE` | `https://raw.githubusercontent.com/stopsopa/gitz/main/gitz.template.sh` | `gitz init`: where the template of `gitz.sh` comes from, an url or a local file |
-| `GITZ_RELEASES` | `https://github.com/stopsopa/gitz/releases` | `gitz --update`: an url or a local directory |
+| `GITZ_TEMPLATE` | `https://raw.githubusercontent.com/stopsopaorg/gitz/main/gitz.template.sh` | `gitz init`: where the template of `gitz.sh` comes from, an url or a local file |
+| `GITZ_RELEASES` | `https://github.com/stopsopaorg/gitz/releases` | `gitz --update`: an url or a local directory |
 | `GITZ_CONFIRM` | `true` | `false`: `gitz --update` doesn't ask |
 
 A git client which is not started from your shell (an editor, a GUI) sees these variables only
@@ -600,14 +600,14 @@ verifies its checksum and makes it executable.
 FROM debian:13.2-slim
 
 ADD --checksum=sha256:ae44bb6eb74911a3beed3eb6f2894b050c869753e35497196b4cc2fa84415d2f --chmod=755 \
-    https://github.com/stopsopa/gitz/releases/download/v0.3.1/gitz-linux-x64 \
+    https://github.com/stopsopaorg/gitz/releases/download/v0.3.1/gitz-linux-x64 \
     /usr/local/bin/gitz
 ```
 
 - **The build fails when the checksum doesn't match.** The hash is pinned in the Dockerfile on purpose, not
   downloaded next to the binary: a `SHA256SUMS.txt` fetched from the same place as the file would prove nothing.
 - The version is in the url, the hash belongs to that one file: **change both together**. Both are on the page
-  of the release (https://github.com/stopsopa/gitz/releases), in the table "SHA-256 Checksums" at its bottom.
+  of the release (https://github.com/stopsopaorg/gitz/releases), in the table "SHA-256 Checksums" at its bottom.
   The example is `v0.3.1`, `gitz-linux-x64`; for arm64 it is
   `gitz-linux-arm64`, `c79c517eac7405956c52cd0c3b9f833f8a763182af4ffd3a6ae2745a1d5b89e7`.
 - **The image has to be a glibc one, glibc 2.39 or newer**: debian 13+, ubuntu 24.04+ (in debian 12 the binary
@@ -630,12 +630,12 @@ Only the picked one is built, so only one binary is downloaded.
 
 FROM scratch AS gitz-amd64
 ADD --checksum=sha256:ae44bb6eb74911a3beed3eb6f2894b050c869753e35497196b4cc2fa84415d2f --chmod=755 \
-    https://github.com/stopsopa/gitz/releases/download/v0.3.1/gitz-linux-x64 \
+    https://github.com/stopsopaorg/gitz/releases/download/v0.3.1/gitz-linux-x64 \
     /gitz
 
 FROM scratch AS gitz-arm64
 ADD --checksum=sha256:c79c517eac7405956c52cd0c3b9f833f8a763182af4ffd3a6ae2745a1d5b89e7 --chmod=755 \
-    https://github.com/stopsopa/gitz/releases/download/v0.3.1/gitz-linux-arm64 \
+    https://github.com/stopsopaorg/gitz/releases/download/v0.3.1/gitz-linux-arm64 \
     /gitz
 
 # TARGETARCH is defined by docker for the platform the image is built for: amd64 | arm64
@@ -680,7 +680,7 @@ The same with what every docker can do - download, verify, in one `RUN` (it need
 two spaces between the hash and the name of the file are required by `sha256sum -c`):
 
 ```dockerfile
-RUN curl -fsSL -o /usr/local/bin/gitz https://github.com/stopsopa/gitz/releases/download/v0.3.1/gitz-linux-x64 \
+RUN curl -fsSL -o /usr/local/bin/gitz https://github.com/stopsopaorg/gitz/releases/download/v0.3.1/gitz-linux-x64 \
  && echo "ae44bb6eb74911a3beed3eb6f2894b050c869753e35497196b4cc2fa84415d2f  /usr/local/bin/gitz" | sha256sum -c - \
  && chmod 755 /usr/local/bin/gitz
 ```
@@ -788,13 +788,13 @@ list and git has not been given them yet.
 
 ## An example: shell/GITZ_EVENT_ADD.sh
 
-[shell/GITZ_EVENT_ADD.sh](https://github.com/stopsopa/gitz/blob/main/shell/GITZ_EVENT_ADD.sh)
+[shell/GITZ_EVENT_ADD.sh](https://github.com/stopsopaorg/gitz/blob/main/shell/GITZ_EVENT_ADD.sh)
 writes the added paths also to the ignore files of other tools, so that e.g. a formatter
 doesn't reformat a file which is stored encrypted.
 
 ```sh
 mkdir -p ~/.gitz
-curl -fL -o ~/.gitz/GITZ_EVENT_ADD.sh https://raw.githubusercontent.com/stopsopa/gitz/main/shell/GITZ_EVENT_ADD.sh
+curl -fL -o ~/.gitz/GITZ_EVENT_ADD.sh https://raw.githubusercontent.com/stopsopaorg/gitz/main/shell/GITZ_EVENT_ADD.sh
 ```
 
 Two variables say what it works with. Each has a default in the script and can be given from

@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use crate::util::{download, env, expand_tilde, is_url, run};
 use crate::{NAME, VERSION};
 
-pub const RELEASES: &str = "https://github.com/stopsopa/gitz/releases";
+pub const RELEASES: &str = "https://github.com/stopsopaorg/gitz/releases";
 pub const ENV_RELEASES: &str = "GITZ_RELEASES";
 pub const ENV_CONFIRM: &str = "GITZ_CONFIRM";
 // tests: the answer to the confirmation, instead of the keyboard
@@ -66,7 +66,7 @@ pub fn valid_tag(tag: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b'_')
 }
 
-// "https://github.com/stopsopa/gitz/releases/tag/v0.1.0" -> "v0.1.0"
+// "https://github.com/stopsopaorg/gitz/releases/tag/v0.1.0" -> "v0.1.0"
 pub fn tag_from_redirect(location: &str) -> Option<String> {
     let tag = location.trim().rsplit_once("/tag/")?.1;
     let tag = tag.split(['?', '#', '/']).next()?;
@@ -336,15 +336,15 @@ mod tests {
     #[test]
     fn redirect() {
         assert_eq!(
-            tag_from_redirect("https://github.com/stopsopa/gitz/releases/tag/v0.1.0").as_deref(),
+            tag_from_redirect("https://github.com/stopsopaorg/gitz/releases/tag/v0.1.0").as_deref(),
             Some("v0.1.0")
         );
         assert_eq!(
-            tag_from_redirect("https://github.com/stopsopa/gitz/releases/tag/v0.1.0?x=1\n").as_deref(),
+            tag_from_redirect("https://github.com/stopsopaorg/gitz/releases/tag/v0.1.0?x=1\n").as_deref(),
             Some("v0.1.0")
         );
         // repository without a release
-        assert_eq!(tag_from_redirect("https://github.com/stopsopa/gitz/releases"), None);
+        assert_eq!(tag_from_redirect("https://github.com/stopsopaorg/gitz/releases"), None);
         assert_eq!(tag_from_redirect(""), None);
     }
 

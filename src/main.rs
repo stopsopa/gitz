@@ -57,7 +57,7 @@ const VARS: [Var; 7] = [
     Var {
         name: events::ENV_ADD,
         default: "",
-        about: "a command of yours which gitz add runs at its end. Not defined: nothing is run. Everything about it, with an example script: https://github.com/stopsopa/gitz#gitz_event_add",
+        about: "a command of yours which gitz add runs at its end. Not defined: nothing is run. Everything about it, with an example script: https://github.com/stopsopaorg/gitz#gitz_event_add",
     },
     Var {
         name: login::ENV_CHECK,
@@ -172,7 +172,7 @@ In a git repository:
                         A directory: every file below it, each as its own line (files ignored
                         by git are skipped). Does "gitz init" first when it was not done.
                         {event} defined: that command of yours is run at the end,
-                        see https://github.com/stopsopa/gitz#gitz_event_add
+                        see https://github.com/stopsopaorg/gitz#gitz_event_add
   gitz remove <file>... takes the files off the list. Only gitz.sh is changed, nothing is
                         staged; staged afterwards a file is stored plain from that commit on
   gitz status           is everything set up (gitz.sh, the key, the ssh-agent, filters, hooks),
@@ -245,7 +245,7 @@ comments and layout stay readable). A second list in gitz.sh, next to GITZ_LIST:
 Encryption: format ssenc1 of https://github.com/stopsopa/encrypt (AES-256-CTR + HMAC-SHA-256,
 text line by line: an edit changes only the edited lines of the stored file).
 
-https://github.com/stopsopa/gitz
+https://github.com/stopsopaorg/gitz
 "#,
         key = crypto::ENV_KEY,
         event = events::ENV_ADD,

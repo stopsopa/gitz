@@ -3,12 +3,12 @@
 # one stage for each architecture, docker picks one by TARGETARCH (amd64 | arm64)
 FROM scratch AS gitz-amd64
 ADD --checksum=sha256:ae44bb6eb74911a3beed3eb6f2894b050c869753e35497196b4cc2fa84415d2f --chmod=755 \
-    https://github.com/stopsopa/gitz/releases/download/v0.3.1/gitz-linux-x64 \
+    https://github.com/stopsopaorg/gitz/releases/download/v0.3.1/gitz-linux-x64 \
     /gitz
 
 FROM scratch AS gitz-arm64
 ADD --checksum=sha256:c79c517eac7405956c52cd0c3b9f833f8a763182af4ffd3a6ae2745a1d5b89e7 --chmod=755 \
-    https://github.com/stopsopa/gitz/releases/download/v0.3.1/gitz-linux-arm64 \
+    https://github.com/stopsopaorg/gitz/releases/download/v0.3.1/gitz-linux-arm64 \
     /gitz
 
 FROM gitz-${TARGETARCH} AS gitz

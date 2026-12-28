@@ -325,15 +325,15 @@ update from :
 
 ENV_VAR1:
   gitz init: where the template of gitz.sh comes from, an url or a local file
-    default       : >https://raw.githubusercontent.com/stopsopa/gitz/main/gitz.template.sh<
+    default       : >https://raw.githubusercontent.com/stopsopaorg/gitz/main/gitz.template.sh<
     shell         : ><
-    used by gitz  : >https://raw.githubusercontent.com/stopsopa/gitz/main/gitz.template.sh<
+    used by gitz  : >https://raw.githubusercontent.com/stopsopaorg/gitz/main/gitz.template.sh<
 
 ENV_VAR2:
   gitz --update: where the releases are, an url or a local directory
-    default       : >https://github.com/stopsopa/gitz/releases<
+    default       : >https://github.com/stopsopaorg/gitz/releases<
     shell         : ><
-    used by gitz  : >https://github.com/stopsopa/gitz/releases<
+    used by gitz  : >https://github.com/stopsopaorg/gitz/releases<
 
 ENV_VAR3:
   false: gitz --update doesn't ask before replacing the binary
@@ -350,17 +350,17 @@ to format
 
 ENV_VAR1:
   gitz init: where the template of gitz.sh comes from, an url or a local file
-    default       : >https://raw.githubusercontent.com/stopsopa/gitz/main/gitz.template.sh<
+    default       : >https://raw.githubusercontent.com/stopsopaorg/gitz/main/gitz.template.sh<
     shell         : ><
     .git/.env     : >value here<
-    used by gitz  : >https://raw.githubusercontent.com/stopsopa/gitz/main/gitz.template.sh<
+    used by gitz  : >https://raw.githubusercontent.com/stopsopaorg/gitz/main/gitz.template.sh<
 
 ENV_VAR2:
   gitz --update: where the releases are, an url or a local directory
-    default       : >https://github.com/stopsopa/gitz/releases<
+    default       : >https://github.com/stopsopaorg/gitz/releases<
     shell         : ><
     .git/.env     : >value here<
-    used by gitz  : >https://github.com/stopsopa/gitz/releases<
+    used by gitz  : >https://github.com/stopsopaorg/gitz/releases<
 
 ENV_VAR3:
   false: gitz --update doesn't ask before replacing the binary
