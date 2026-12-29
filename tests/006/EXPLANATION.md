@@ -3,6 +3,9 @@
 Two keys: `key1` (in use) and `key2` (the new one). Repository `a` stores a text file and a
 binary file encrypted for `key1` and has pushed them to `remote.git`.
 
+`remote.git` is not bare here: after the test `tmp/remote.git/.env` and
+`tmp/remote.git/secrets/cert.bin` can be opened to see what the other end has (encrypted).
+
 The test follows what a person does when a key has to be replaced:
 
 1. **Before**: `gitz status` shows the same fingerprint next to every stored version. It is

@@ -27,7 +27,12 @@ source "${_DIR}/../../bash/test.sh" "${0}"
 source "${_DIR}/../_lib.sh"
 
 key_load 1
-new_remote
+
+# Not new_remote: this remote is not bare, so after the test its files are there in
+# tmp/remote.git to look at, as they are stored (encrypted: no gitz filter in that repository).
+# "updateInstead": a push into the checked out branch updates those files too
+git init -q -b main "${WORK}/remote.git" || fail "git init of the remote failed"
+git -C "${WORK}/remote.git" config receive.denyCurrentBranch updateInstead
 new_repo a
 
 (
