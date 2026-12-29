@@ -2,6 +2,13 @@
 
 Written by [release-please](https://github.com/googleapis/release-please) from the commit messages: a new section is added on top when the release pull request is merged, the same text is the top of the GitHub release page. See [RELEASE.md](RELEASE.md). The sections up to `v0.0.4` were written by hand, and `v0.1.0` - `v0.3.2` have none: see their [release pages](https://github.com/stopsopaorg/gitz/releases).
 
+## [1.0.1](https://github.com/stopsopaorg/gitz/compare/v1.0.0...v1.0.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **update:** point gitz to its new home github.com/stopsopaorg/gitz ([6cf9dda](https://github.com/stopsopaorg/gitz/commit/6cf9dda4c8a85c0535c805f6d1b67b071513d2c4))
+
 ## [1.0.0](https://github.com/stopsopaorg/gitz/compare/v0.7.0...v1.0.0) (2026-12-27)
 
 
