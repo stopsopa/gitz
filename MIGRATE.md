@@ -132,7 +132,8 @@ git diff -- src lib bin scripts .github | grep '^[+][^+]'
   releases and where `init` downloads a template from. That is a change of behaviour, not of
   documentation: it decides the type of the commit ([6](#6-commit)). Programs released
   **before** the change keep the old urls forever and work only as long as GitHub redirects
-  them ([7](#7-what-the-redirect-of-github-does-and-doesnt))
+  them ([7](#7-what-the-redirect-of-github-does-and-doesnt)). **A program which updates itself
+  needs more than the replacement: [3a](#3a-a-program-which-updates-itself)**
 - **Generated changelogs** (release-please, semantic-release): the old sections have links
   with the old name. Replace them too: these tools only add a new section on top, they don't
   rewrite the old ones. Compare links and commit links then point to the new place
@@ -148,6 +149,64 @@ git diff -- src lib bin scripts .github | grep '^[+][^+]'
   longer owner makes the line longer
 - **Encoded or binary-like content** (images pasted as text): the replacement must not have
   touched them. `git diff --stat` shows a file you did not expect
+
+## 3a. A program which updates itself
+
+When the program has a command which installs a newer release of itself (`tool --update`,
+`self-update`), the url of the releases is **compiled into every binary which is already
+installed**. Replacing the url in the source fixes nothing for those: a **new release has to
+get out**, and the old binaries have to be able to reach it.
+
+1. **Find the code** (search the source for `releases`, `latest`, `download`, `api.github.com`)
+   and read how it finds the latest version and how it downloads.
+2. **Test an old binary against the redirect, don't assume.** With a released binary, not a
+   local build:
+
+   ```sh
+   tool --version
+   tool --update --check        # or whatever only looks and installs nothing
+   ```
+
+   In gitz this was **broken by the transfer**. The binary asked
+   `https://github.com/OLD/releases/latest` and read the tag from the target of that one
+   redirect (`.../releases/tag/v1.0.0`). After the transfer there are two redirects in a row:
+
+   ```text
+   github.com/OLD/releases/latest   301 ->  github.com/NEW/releases/latest
+   github.com/NEW/releases/latest   302 ->  github.com/NEW/releases/tag/v1.0.0
+   ```
+
+   so it got `.../NEW/releases/latest`, found no tag in it and stopped with
+   `can't find out the latest release`. See it yourself:
+
+   ```sh
+   curl -sI "https://github.com/${OLD}/releases/latest" | grep -i '^HTTP\|^location'
+   ```
+
+   Downloads of a file (`curl -L .../releases/download/<tag>/<file>`) follow redirects and
+   kept working: only "which one is the latest" was broken.
+3. **The source**: the new url as the default (done by [3](#3-replace)), the unit tests of
+   that code, the help text. Consider making the lookup follow redirects to the end (`curl
+   -L` with `%{url_effective}` in place of `%{redirect_url}`), so the next move breaks nothing.
+4. **Release it.** The commit is a `fix` ([6](#6-commit)), so a patch version gets out by the
+   normal release flow of the repository. Don't invent another way to publish. Until that
+   release exists, nothing is fixed for anybody.
+5. **Give the users of old binaries the way over**, and write it where they look (README,
+   the notes of the new release, [8](#8-report)). Whatever the program offers to name the
+   place or the version by hand, for gitz:
+
+   ```sh
+   # the place given once by hand: the old binary finds the new release, which then knows the new place
+   GITZ_RELEASES="https://github.com/NEW/releases" gitz --update
+
+   # or: the version named, no lookup of "latest" is needed, the download follows the redirect
+   gitz --update v1.0.1
+   ```
+
+   A program without such a variable or argument: the users install the new version again,
+   the way the README describes the first install.
+6. **Check after the release**, with the new binary: `tool --update --check` finds the latest
+   release at the new place, with no variable defined.
 
 ## 4. Outside of the files: the releases online
 
@@ -243,8 +302,10 @@ nothing breaks on the day of the transfer and why this work is easy to forget.
   (also a fork): then every old url points to that one. Tell the user not to create it, at
   least while old versions of the program are in use
 - GitHub Pages and container images are **not** redirected
-- a program released before the change keeps asking the old url: it works through the
-  redirect, and it is the reason to keep the old name free
+- a program released before the change keeps asking the old url: what it does there works
+  only through the redirect, which is the reason to keep the old name free. And not all of it
+  works: code which reads the target of **one** redirect (the tag behind `releases/latest`)
+  now gets the redirect of the transfer instead, see [3a](#3a-a-program-which-updates-itself)
 
 ## 8. Report
 
