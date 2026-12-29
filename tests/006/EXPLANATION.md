@@ -1,7 +1,9 @@
 # Test 006: rekey
 
 Two keys: `key1` (in use) and `key2` (the new one). Repository `a` stores a text file and a
-binary file encrypted for `key1` and has pushed them to `remote.git`.
+binary file encrypted for `key1` and has pushed them to `remote.git`. It also has `app.env` in `GITZ_ENV`:
+only the values of the `SECRET_` names are encrypted. A rekey encrypts each of those values anew
+and leaves the other lines as they were.
 
 `remote.git` is not bare here: after the test `tmp/remote.git/.env` and
 `tmp/remote.git/secrets/cert.bin` can be opened to see what the other end has (encrypted).

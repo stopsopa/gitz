@@ -41,13 +41,21 @@ new_repo a
   mkdir -p secrets
   head -c 500 /dev/urandom > secrets/cert.bin
   gitz init > /dev/null
-  gitz add .env secrets/cert.bin > /dev/null && git add gitz.sh .env secrets/cert.bin
+  gitz add .env secrets/cert.bin > /dev/null || exit 1
+  # GITZ_ENV: only the values of the names which match the mask are encrypted
+  # (the template came with an empty GITZ_ENV=( ): it is replaced)
+  sed -i.bak '/^GITZ_ENV=(/,/^)/d' gitz.sh && rm gitz.sh.bak
+  printf '\nGITZ_ENV=(\n    "app.env"\n)\n' >> gitz.sh
+  printf 'ENCODEMASK="/^SECRET_/"\nSECRET_TOKEN="first token"\nHOST=localhost\nPORT=8080\nSECRET_OTHER=other\n' > app.env
+  git add gitz.sh .env secrets/cert.bin app.env
   git commit -q -m "secrets" 2> /dev/null
   git push -q -u origin main 2> /dev/null
 ) || fail "setup of repository a failed"
 
 cp "${WORK}/a/secrets/cert.bin" "${WORK}/cert.bin.original"
 body a HEAD:.env > "${WORK}/env.body.key1"
+cp "${WORK}/a/app.env" "${WORK}/app.env.original"
+stored a HEAD:app.env > "${WORK}/app.env.key1"
 STAGED_ENV="$(git -C "${WORK}/a" rev-parse :.env)"
 
 # ---------- before: key1 everywhere ----------
@@ -82,9 +90,10 @@ test "rekey: no argument, the same key"
 
 key_load 2
 
-COMMAND='cd "${WORK}/a" && gitz rekey "${KEY2}" | has "rekeyed, staged: .env" "rekeyed, staged: secrets/cert.bin" "old key: ${FP1}" "new key: ${FP2}" "export GITZ_SSH_KEY=\"${KEY2}\"" "git commit -m \"gitz rekey\""'
+COMMAND='cd "${WORK}/a" && gitz rekey "${KEY2}" | has "rekeyed, staged: .env" "rekeyed, staged: secrets/cert.bin" "rekeyed, staged: app.env" "old key: ${FP1}" "new key: ${FP2}" "export GITZ_SSH_KEY=\"${KEY2}\"" "git commit -m \"gitz rekey\""'
 EXPECTED_STDOUT="rekeyed, staged: .env
 rekeyed, staged: secrets/cert.bin
+rekeyed, staged: app.env
 old key: ${FP1}
 new key: ${FP2}
 export GITZ_SSH_KEY=\"${KEY2}\"
@@ -119,8 +128,10 @@ export GITZ_SSH_KEY="${KEY2}"
 
 COMMAND='cd "${WORK}/a" && git status --short && git commit -q -m "gitz rekey" 2>&1 && git push -q 2>&1 && git status --short && echo "clean"'
 EXPECTED_STDOUT="M  .env
+M  app.env
 M  secrets/cert.bin
 gitz: committed encrypted: .env, secrets/cert.bin
+gitz: committed with encrypted values: app.env
 gitz: pushed encrypted: .env, secrets/cert.bin
 clean"
 EXPECTED_STDERR=""
@@ -147,6 +158,20 @@ EXPECTED_STDERR=""
 EXPECTED_CODE="0"
 test "rekey gives a new data key: every stored line changed"
 
+# GITZ_ENV: on the remote only the values of SECRET_ names are encrypted, each one anew
+COMMAND='stored remote.git main:app.env > "${WORK}/app.env.key2"; sed -E "s#securenv:[A-Za-z0-9+/=]+#securenv:<...>#g" "${WORK}/app.env.key2"; diff <(grep -v securenv: "${WORK}/app.env.key1") <(grep -v securenv: "${WORK}/app.env.key2") && echo "other lines identical"; comm -12 <(grep securenv: "${WORK}/app.env.key1" | sort) <(grep securenv: "${WORK}/app.env.key2" | sort) | wc -l | tr -d " "; cmp "${WORK}/a/app.env" "${WORK}/app.env.original" && echo "working directory untouched"'
+EXPECTED_STDOUT='ENCODEMASK="/^SECRET_/"
+SECRET_TOKEN="securenv:<...>"
+HOST=localhost
+PORT=8080
+SECRET_OTHER="securenv:<...>"
+other lines identical
+0
+working directory untouched'
+EXPECTED_STDERR=""
+EXPECTED_CODE="0"
+test "GITZ_ENV after rekey: every encrypted value changed, the other lines did not"
+
 # ---------- who can read what ----------
 
 git clone -q "${WORK}/remote.git" "${WORK}/b" || fail "git clone failed"
@@ -159,8 +184,10 @@ EXPECTED_STDERR=""
 EXPECTED_CODE="0"
 test "a clone with the old key: the files can't be decrypted, they stay encrypted"
 
-COMMAND='cd "${WORK}/b" && gitz init | has "decrypted: .env, secrets/cert.bin"; cat .env; cmp secrets/cert.bin "${WORK}/cert.bin.original" && echo "binary identical"; git status --short && echo "clean"'
+COMMAND='cd "${WORK}/b" && gitz init | has "decrypted: .env, secrets/cert.bin" "decrypted (the values): app.env"; cmp app.env "${WORK}/app.env.original" && echo "app.env identical"; cat .env; cmp secrets/cert.bin "${WORK}/cert.bin.original" && echo "binary identical"; git status --short && echo "clean"'
 EXPECTED_STDOUT="decrypted: .env, secrets/cert.bin
+decrypted (the values): app.env
+app.env identical
 A=1
 B=2
 C=3
@@ -195,6 +222,7 @@ export GITZ_SSH_KEY="${KEY1}"
 
 COMMAND='cd "${WORK}/a" && git commit -q -m "rewrap to key1" 2>&1 && git status --short && cat .env && gitz status | grep "not the key" | cut -c1-24; git push -q 2>&1; gitz status > /dev/null && echo "status ok"'
 EXPECTED_STDOUT="gitz: committed encrypted: .env, secrets/cert.bin
+gitz: committed with encrypted values: app.env
 A=1
 B=2
 C=3
