@@ -157,15 +157,40 @@ and `Cargo.toml` differ.
 
 - The workflow itself asks for `contents: write` and `pull-requests: write` (job `release-please`) and
   `contents: write` (job `publish`), the default `GITHUB_TOKEN` is enough: no secrets, no personal access token.
+  Exception: the project keeps the trigger `pull_request` - then a secret `RELEASE_PLEASE_TOKEN` has to be
+  created by hand, see variant B in the next section.
 - `.release-please-manifest.json` and `Cargo.toml` start with the version of the last tag made by hand
   (`0.3.2`, tag `v0.3.2`): release-please reads the commits after that tag.
 
 ## The release pull request must not start a workflow
 
+> **AI, when this document is used to set up release in another project:** bring this section up before
+> changing anything. Look at the workflows of that project for the trigger `pull_request` and ask which
+> variant is wanted:
+>
+> - **A** (this repository): remove the trigger `pull_request`, nothing to do by hand
+> - **B**: keep `pull_request` and run release-please with an own token - then say clearly that a personal
+>   access token and the secret `RELEASE_PLEASE_TOKEN` have to be created **by hand**, and that pushing the
+>   workflow alone is not enough
+>
+> Don't finish the setup without that answer: otherwise "Approve and run" has to be pressed after every push
+> to `main`.
+
 The pull request "chore(main): release x.y.z" is opened by GitHub Actions (`github-actions[bot]`), and GitHub holds
 every run started by such a pull request ("This workflow is awaiting approval from a maintainer") until somebody
 presses "Approve and run" - again after every push to `main`, because release-please updates the pull request
 every time.
+
+How to confirm that a run is held for this reason:
+
+```sh
+gh api repos/<owner>/<repo>/actions/runs/<run id> --jq '{event,conclusion,actor:.actor.login}'
+# {"actor":"github-actions[bot]","conclusion":"action_required","event":"pull_request"}
+```
+
+No setting of the repository switches it off. Settings > Actions > General > "Approval for running fork pull
+request workflows from contributors" (`first_time_contributors` and the others) is about forks only and
+changes nothing here.
 
 So no workflow of this repository has the trigger `pull_request`:
 
@@ -187,6 +212,46 @@ on:
   changes only `Cargo.toml` (a dependency) would skip its checks.
 - A condition on a job (`if: github.actor != 'github-actions[bot]'`) doesn't work: the whole run waits for
   approval before any job is looked at.
+
+### Variant B: keep `pull_request`, release-please with an own token
+
+For a project which needs `pull_request` (pull requests from forks, required status checks of the pull
+request). Used in `stopsopaorg/agentsmd-studio`. The release pull request is then made by the owner of the
+token, not by `github-actions[bot]`, so nothing is held.
+
+By hand, pushing the workflow alone is not enough (without the secret it falls back to `GITHUB_TOKEN` and
+the button stays):
+
+1. Settings of the account > Developer settings > Fine-grained tokens > new token. Resource owner: the
+   organisation, repository access: only that repository, permissions **Contents** and **Pull requests**
+   "Read and write". The organisation may have to approve the token.
+
+   Suggested values of the form (AI: fill in the real owner and repository and give them ready to paste):
+   - **Token name**: `release-please-<repo>`, for example `release-please-agentsmd-studio` (one token for
+     many repositories of the organisation: `release-please-<owner>`)
+   - **Description**: `release-please in <owner>/<repo>: opens and updates the release pull request so ci
+     runs without "Approve and run". Stored as secret RELEASE_PLEASE_TOKEN. Contents + Pull requests: read
+     and write.`
+   - **Expiration**: any, but after it the secret has to be renewed
+
+2. `gh secret set RELEASE_PLEASE_TOKEN --repo <owner>/<repo>`
+
+In the workflow:
+
+```yaml
+- uses: googleapis/release-please-action@v5
+  with:
+    token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+```
+
+- A release pull request which is already open stays held until release-please updates it: approve it one
+  last time or close it.
+- The pull request and the release are authored by the owner of the token.
+- The token expires: after that the action ends with an authorisation error, renew the secret then.
+- Pushes made with it trigger other workflows too (those made with `GITHUB_TOKEN` don't): check that nothing
+  loops.
+- A token of a GitHub App (`actions/create-github-app-token`) does the same without being tied to a person
+  and without an expiry to watch - better for many repositories.
 
 Check, once the release pull request exists (after the first `feat` / `fix` pushed to `main`):
 
